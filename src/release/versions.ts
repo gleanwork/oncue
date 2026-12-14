@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { sha256File } from "../core/files.ts";
+import { isFile, sha256File } from "../core/files.ts";
 import { commitLabel, walk } from "../core/git.ts";
 import { dumps, jsonEqual, readJson } from "../core/json.ts";
 import { packageRoot } from "../core/program.ts";
@@ -117,7 +117,7 @@ export function rendererFingerprint(ws: Workspace, p?: Project): string {
       const abs = join(root, dir);
       for (const f of walk(abs)) if (recursive || relative(abs, f).split(sep).length === 1) files.add(f);
     }
-    for (const f of single) if (existsSync(join(root, f))) files.add(join(root, f));
+    for (const f of single) if (isFile(join(root, f))) files.add(join(root, f));
     for (const f of files) entries.push([`${label}${posix(root, f)}`, sha256File(f)]);
   };
   add(pkg, "oncue:", RENDERER_DIRS, RENDERER_SINGLE);

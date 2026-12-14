@@ -28,6 +28,21 @@ export interface WorkspacePaths {
   videoTemplate: string;
 }
 
+/** Whether `v` has the shape of a Voice (`voice_id`, `model_id`, and `settings`). */
+export function isValidVoice(v: unknown): v is Voice {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.voice_id === "string" &&
+    o.voice_id.length > 0 &&
+    typeof o.model_id === "string" &&
+    o.model_id.length > 0 &&
+    typeof o.settings === "object" &&
+    o.settings !== null &&
+    !Array.isArray(o.settings)
+  );
+}
+
 /** A video repo: its config, paths, catalog, and projects. */
 export class Workspace {
   readonly paths: WorkspacePaths;
@@ -90,7 +105,14 @@ export class Workspace {
 
   /** The voice for `p`: its read-only `build.voice` if set, else the house voice, with env overrides. */
   voiceFor(p: Project, env: NodeJS.ProcessEnv = process.env): Voice {
-    return voiceForRun(p.build.voice ?? this.houseVoice(), this.config.narration.envPrefix, env);
+    const raw = p.build.voice;
+    if (raw !== undefined) {
+      if (!isValidVoice(raw)) {
+        fail(`${p.name}: invalid build.voice in video.json (must have voice_id, model_id, and settings)`);
+      }
+      return voiceForRun(raw, this.config.narration.envPrefix, env);
+    }
+    return voiceForRun(this.houseVoice(), this.config.narration.envPrefix, env);
   }
 
   /** Transcript display forms (catalog/spoken.json): [regex on the narration, written form]. */

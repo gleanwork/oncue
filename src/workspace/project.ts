@@ -67,7 +67,7 @@ export class Project {
 
   /** Custom composition module for this project, if `build.composition` is set. */
   get composition(): string | null {
-    return this.build.composition ? resolve(this.dir, this.build.composition) : null;
+    return typeof this.build.composition === "string" && this.build.composition ? resolve(this.dir, this.build.composition) : null;
   }
 
   get poster(): string {

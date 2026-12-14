@@ -34,7 +34,7 @@ import { expectedNarration } from "../checks/checks.ts";
 import { openPath } from "../core/open.ts";
 import { initRepo, isEsmRepo, newVideo } from "../workspace/scaffold.ts";
 import { installSkills, SKILLS_DIR, skillStates } from "../workspace/skills.ts";
-import { Workspace } from "../workspace/workspace.ts";
+import { isValidVoice, Workspace } from "../workspace/workspace.ts";
 
 async function loadRepo(): Promise<Workspace | null> {
   if (!findRoot()) return null;
@@ -371,6 +371,7 @@ program
     const buildErrors = new Map<string, string>();
     for (const p of ps) {
       // Rebuild only once the take is current (a build needs it), so the state below is fresh.
+      if (p.build.voice !== undefined && !isValidVoice(p.build.voice)) continue;
       const { text, voice } = expectedNarration(ws, p);
       if (staleness(readLock(p.lock), text, voice, existsSync(p.take))) continue;
       try {

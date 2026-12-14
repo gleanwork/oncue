@@ -25,7 +25,7 @@ import { isPlaceholder } from "../narration/placeholder.ts";
 import { readScript, takeText } from "../narration/script.ts";
 import type { VideoState } from "../release/status.ts";
 import type { Project } from "../workspace/project.ts";
-import type { Workspace } from "../workspace/workspace.ts";
+import { isValidVoice, type Workspace } from "../workspace/workspace.ts";
 
 /** A command to run as is (no backticks: `next --json` hands these to agents). */
 const cmd = (args: string): string => `${programName()} ${args}`;
@@ -82,8 +82,8 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
     later,
   });
 
-  const voice = ws.voiceFor(p);
-  const placeholder = isPlaceholder(voice);
+  const voice = p.build.voice !== undefined && !isValidVoice(p.build.voice) ? null : ws.voiceFor(p);
+  const placeholder = voice !== null && isPlaceholder(voice);
   const later: string[] = [];
   if (placeholder) later.push("The house voice is a placeholder (tones). Before release, the person picks a real voice for catalog/voice.json.");
   const signOffs = openSignOffs(ws, p);
@@ -107,9 +107,30 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
     return report("fix", "The video's details need fixing first.", meta.map((e) => ({ who: "agent" as const, what: `Fix: ${e}` })), later);
   }
 
+  const activeVoice = voice ?? ws.voiceFor(p);
   const lock = readLock(p.lock);
-  const stale = staleness(lock, takeText(readScript(p.tsv), voice.model_id), voice, existsSync(p.take));
+  const stale = staleness(lock, takeText(readScript(p.tsv), activeVoice.model_id), activeVoice, existsSync(p.take));
   if (stale) {
+    if (p.build.voice !== undefined) {
+      return report(
+        "narrate",
+        stale === "no locked take"
+          ? "The video has no locked take, and build.voice is read-only."
+          : `The grandfathered narration is stale (${stale}), and build.voice is read-only.`,
+        [
+          {
+            who: "agent",
+            what: `Remove build.voice from ${relative(ws.root, join(p.dir, "video.json"))} so the video can re-narrate with the house voice in catalog/voice.json.`,
+          },
+          {
+            who: "agent",
+            what: "Check the next step once build.voice is removed.",
+            command: cmd(`next ${v}`),
+          },
+        ],
+        later,
+      );
+    }
     const paid = !placeholder;
     return report(
       "narrate",

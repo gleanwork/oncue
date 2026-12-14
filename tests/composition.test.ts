@@ -124,11 +124,29 @@ test("build.composition directly inside the project dir hashes only that file, n
   assert.equal(rendererFingerprint(ws, hello), before);
 });
 
-test("missing build.composition fails check", () => {
+test("missing, directory, and non-string build.composition fail check without crashing", () => {
   const root = setupRepo();
   setComposition(root, "hello", "review/composition/missing.tsx");
   const ws = new Workspace(root, exampleConfig);
   const hello = ws.projects().find((p) => p.name === "hello")!;
   const r = check(ws, [hello]);
   assert.ok(r.errors.some((e) => /build\.composition not found/.test(e)));
+
+  // Directory directly inside project dir fails check and does not crash rendererFingerprint.
+  mkdirSync(join(root, "projects/hello/compdir"), { recursive: true });
+  setComposition(root, "hello", "compdir");
+  const wsDir = new Workspace(root, exampleConfig);
+  const helloDir = wsDir.projects().find((p) => p.name === "hello")!;
+  assert.ok(check(wsDir, [helloDir]).errors.some((e) => /build\.composition not found/.test(e)));
+  assert.equal(typeof rendererFingerprint(wsDir, helloDir), "string");
+
+  // Non-string build.composition fails check cleanly.
+  const metaPath = join(root, "projects/hello/video.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+  meta.build = { composition: 123 };
+  writeFileSync(metaPath, JSON.stringify(meta, null, 2) + "\n");
+  const wsNum = new Workspace(root, exampleConfig);
+  const helloNum = wsNum.projects().find((p) => p.name === "hello")!;
+  assert.equal(helloNum.composition, null);
+  assert.ok(check(wsNum, [helloNum]).errors.some((e) => /build\.composition not found/.test(e)));
 });

@@ -42,7 +42,7 @@ export function approve(ws: Workspace, video: string, kind: string, opts: Approv
   const p = ws.resolve([video])[0]!;
   const kinds = ws.config.metadata.approvals;
   const known = Object.keys(kinds);
-  if (!(kind in kinds)) {
+  if (!Object.hasOwn(kinds, kind)) {
     fail(`unknown approval kind ${pyRepr(kind)}; use ${known.join(", ") || "none (the config lists no sign-offs)"}`);
   }
   const by = opts.by.trim();

@@ -31,7 +31,7 @@ export function synthesizerFor(voice: Voice): () => SpeechSynthesizer {
 /** The project's locked take: regenerated only in update mode (`narrate`). */
 export async function narrate(ws: Workspace, p: Project, opts: BuildOptions = {}): Promise<NarrationLock> {
   const mode = opts.mode ?? "frozen";
-  if (mode === "update" && p.build.voice) {
+  if (mode === "update" && p.build.voice !== undefined) {
     fail(`${p.name}: build.voice is read-only (grandfathered take). Remove build.voice from video.json to re-narrate with catalog/voice.json.`);
   }
   const voice = ws.voiceFor(p);

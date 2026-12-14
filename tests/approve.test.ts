@@ -71,11 +71,13 @@ test("defaults date to YYYY-MM-DD and omits note when not given", () => {
   assert.deepEqual(meta.approvals.product, { by: "Grace Hopper", date: res.approval.date });
 });
 
-test("rejects unknown approval kinds, blank --by, and invalid dates", () => {
+test("rejects unknown approval kinds, prototype keys, blank --by, and invalid dates", () => {
   const { ws } = setupRepo({ withRegistry: false });
-  assert.throws(() => approve(ws, "hello", "marketing", { by: "Ada" }), (e: Error) => {
-    return e instanceof OncueError && /unknown approval kind 'marketing'; use product, legal/.test(e.message);
-  });
+  for (const kind of ["marketing", "toString", "constructor"]) {
+    assert.throws(() => approve(ws, "hello", kind, { by: "Ada" }), (e: Error) => {
+      return e instanceof OncueError && new RegExp(`unknown approval kind '${kind}'; use product, legal`).test(e.message);
+    });
+  }
   assert.throws(() => approve(ws, "hello", "product", { by: "   " }), /--by must not be empty/);
   assert.throws(() => approve(ws, "hello", "product", { by: "Ada", date: "12/14/2026" }), /must be YYYY-MM-DD/);
 });
