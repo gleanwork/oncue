@@ -30,6 +30,7 @@ import { doctor } from "../workspace/doctor.ts";
 import { formatNext, next } from "../workflow/next.ts";
 import { writeReview } from "../workflow/review.ts";
 import { readLock, staleness } from "../narration/lock.ts";
+import { kokoroStatus, setupKokoro } from "../narration/kokoro.ts";
 import { expectedNarration } from "../checks/checks.ts";
 import { openPath } from "../core/open.ts";
 import { initRepo, isEsmRepo, newVideo } from "../workspace/scaffold.ts";
@@ -93,7 +94,8 @@ program
         `the make-video skill (${SKILLS_DIR}/make-video) tell it how to guide you.`,
         "",
         "The house voice is a placeholder (tones), so that works offline. For a real voice, set",
-        "catalog/voice.json to an ElevenLabs voice and put ELEVENLABS_API_KEY in .env (see .env.example).",
+        "catalog/voice.json to a local Kokoro voice (e.g. af_heart / kokoro-onnx-v1, then run",
+        "`npx oncue kokoro setup`) or an ElevenLabs voice with ELEVENLABS_API_KEY in .env.",
       ].join("\n"),
     );
   });
@@ -116,7 +118,7 @@ program
 
 program
   .command("doctor")
-  .description("check this machine and repo: Node, ffmpeg, cwebp, Chromium, keys; says how to fix each")
+  .description("check this machine and repo: Node, ffmpeg, cwebp, Chromium, narration runtime/keys; says how to fix each")
   .option("--json", "machine-readable findings, each with a `fix` command")
   .action(async (o: { json?: boolean }) => {
     const findings = await doctor();
@@ -126,6 +128,33 @@ program
       console.log(`${f.ok ? "ok     " : f.optional ? "skip   " : "MISSING"} ${padEnd(f.what, 22)} ${f.detail}`);
       if (!f.ok && f.fix) console.log(`        fix: ${f.fix}`);
     }
+  });
+
+const kokoro = program.command("kokoro").description("manage the local Kokoro ONNX voice runtime and model files");
+
+kokoro
+  .command("setup")
+  .description("install the local Kokoro Python environment (via uv) and verified model-files-v1.1 weights")
+  .option("--force", "reinstall the Python environment and re-download the model files")
+  .option("--json", "machine-readable result")
+  .action(async (o: { force?: boolean; json?: boolean }) => {
+    const result = await setupKokoro({ force: o.force, log: o.json ? undefined : console.log });
+    if (o.json) return console.log(JSON.stringify(result, null, 2));
+    console.log(`kokoro ready in ${result.paths.dir}`);
+  });
+
+kokoro
+  .command("status")
+  .description("show whether uv, the Kokoro Python environment, and model files are installed")
+  .option("--json", "machine-readable status")
+  .action((o: { json?: boolean }) => {
+    const s = kokoroStatus();
+    process.exitCode = s.ready ? 0 : 1;
+    if (o.json) return console.log(JSON.stringify(s, null, 2));
+    console.log(`uv       ${s.uv ? "ok" : "MISSING"}`);
+    console.log(`runtime  ${s.kokoroPackage ? "ok" : "MISSING"}  ${s.paths.python}`);
+    console.log(`model    ${s.model ? "ok" : "MISSING"}  ${s.paths.model}`);
+    console.log(`voices   ${s.voices ? "ok" : "MISSING"}  ${s.paths.voices}`);
   });
 
 program
@@ -167,7 +196,7 @@ program
 const videosCommand = (name: string, description: string) =>
   program.command(name).description(description).argument("[videos...]", "folders or ids").option("--all", "every video");
 
-videosCommand("narrate", "(re)generate the narration take with the house voice (ElevenLabs needs ELEVENLABS_API_KEY)").action(async (videos: string[], o: { all?: boolean }) => {
+videosCommand("narrate", "(re)generate the narration take with the house voice (Kokoro runs locally; ElevenLabs needs ELEVENLABS_API_KEY)").action(async (videos: string[], o: { all?: boolean }) => {
   const ws = repo();
   for (const p of ws.resolve(videos, o.all)) {
     heading(p.name);

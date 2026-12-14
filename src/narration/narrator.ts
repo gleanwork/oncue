@@ -6,6 +6,7 @@ import { dumps } from "../core/json.ts";
 import { cmd } from "../core/program.ts";
 import { alignWords, segmentWords } from "./alignment.ts";
 import type { SpeechSynthesizer } from "./elevenlabs.ts";
+import { narrationProvider } from "./kokoro.ts";
 import { type NarrationLock, readLock, staleness } from "./lock.ts";
 import { readScript, takeText } from "./script.ts";
 import type { Voice } from "./voice.ts";
@@ -46,10 +47,24 @@ export async function lockedTake(req: TakeRequest): Promise<NarrationLock> {
   }
   if (!why) return cached!;
   if (req.mode === "frozen") {
-    fail(
-      `${req.folder}: narration is stale (${why}). Run ${cmd(`narrate ${req.folder}`)} ` +
-        "(a real voice needs ELEVENLABS_API_KEY), listen to it, and commit the new take.",
-    );
+    const provider = narrationProvider(req.voice);
+    let hint: string;
+    switch (provider) {
+      case "placeholder":
+        hint = " (offline placeholder voice)";
+        break;
+      case "kokoro":
+        hint = ` (local Kokoro voice; run ${cmd("kokoro setup")} if not installed)`;
+        break;
+      case "elevenlabs":
+        hint = " (needs ELEVENLABS_API_KEY)";
+        break;
+      default: {
+        const _exhaustive: never = provider;
+        throw new Error(`Unsupported narration provider: ${String(_exhaustive)}`);
+      }
+    }
+    fail(`${req.folder}: narration is stale (${why}). Run ${cmd(`narrate ${req.folder}`)}${hint}, listen to it, and commit the new take.`);
   }
   const { audio, alignment } = await req.synthesizer().synthesize(text, req.voice);
   if (alignment.characters.join("") !== text) throw new Error("alignment does not match text");

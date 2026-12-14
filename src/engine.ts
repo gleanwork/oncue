@@ -15,6 +15,34 @@ export { Renderer } from "./render/renderer.ts";
 export { bundle, explainerEntry } from "./render/page.ts";
 
 export { ElevenLabs, type SpeechSynthesizer } from "./narration/elevenlabs.ts";
+export {
+  buildCharAlignment,
+  extractSpokenTokens,
+  isKokoro,
+  Kokoro,
+  KOKORO_DEFAULT_LANG,
+  KOKORO_DEFAULT_SPEED,
+  KOKORO_FILES,
+  kokoroCacheDir,
+  kokoroPaths,
+  kokoroStatus,
+  narrationProvider,
+  parseTakeParts,
+  resolveKokoroLang,
+  resolveKokoroSpeed,
+  setupKokoro,
+  type KokoroOptions,
+  type KokoroPaths,
+  type KokoroSetupOptions,
+  type KokoroSetupResult,
+  type KokoroSpans,
+  type KokoroStatus,
+  type KokoroWorkerRequest,
+  type KokoroWorkerResponse,
+  type KokoroWorkerRunner,
+  type NarrationProvider,
+  type TakePart,
+} from "./narration/kokoro.ts";
 export { lockedTake, type NarrationMode } from "./narration/narrator.ts";
 export { readLock, type NarrationLock } from "./narration/lock.ts";
 export { voiceForRun, type Voice } from "./narration/voice.ts";

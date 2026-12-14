@@ -20,3 +20,28 @@ test("a missing ElevenLabs key never fails doctor, even with a real voice: only 
     if (saved !== undefined) process.env.ELEVENLABS_API_KEY = saved;
   }
 });
+
+test("a Kokoro house voice checks runtime and model optionally and never asks for ELEVENLABS_API_KEY", async () => {
+  const dir = tempDir();
+  const cache = tempDir();
+  writeFile(join(dir, "oncue.config.ts"), "export default {};\n");
+  writeFile(join(dir, "catalog", "voice.json"), JSON.stringify({ voice_id: "af_heart", model_id: "kokoro-onnx-v1", settings: {} }));
+  const savedDir = process.env.ONCUE_KOKORO_DIR;
+  const savedKey = process.env.ELEVENLABS_API_KEY;
+  process.env.ONCUE_KOKORO_DIR = cache;
+  delete process.env.ELEVENLABS_API_KEY;
+  try {
+    const findings = await doctor(dir);
+    assert.equal(findings.find((f) => f.what === "ELEVENLABS_API_KEY"), undefined);
+    const uv = findings.find((f) => f.what === "Kokoro runtime (uv)")!;
+    const model = findings.find((f) => f.what === "Kokoro model")!;
+    assert.equal(uv.optional, true);
+    assert.equal(model.ok, false);
+    assert.equal(model.optional, true);
+    assert.match(model.fix ?? "", /setup-kokoro/);
+  } finally {
+    if (savedDir === undefined) delete process.env.ONCUE_KOKORO_DIR;
+    else process.env.ONCUE_KOKORO_DIR = savedDir;
+    if (savedKey !== undefined) process.env.ELEVENLABS_API_KEY = savedKey;
+  }
+});

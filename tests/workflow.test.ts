@@ -47,6 +47,26 @@ test("a changed script needs a new take; the placeholder voice needs no OK or ke
   assert.ok(r.later.some((l) => l.includes("placeholder")));
 });
 
+test("a Kokoro house voice never asks for ELEVENLABS_API_KEY or credits, and still asks a person to listen", async () => {
+  const ws = copy();
+  writeFile(join(ws.root, "catalog", "voice.json"), JSON.stringify({ voice_id: "af_heart", model_id: "kokoro-onnx-v1", settings: {} }));
+  const savedDir = process.env.ONCUE_KOKORO_DIR;
+  process.env.ONCUE_KOKORO_DIR = tempDir();
+  try {
+    const r = await stageOf(ws, "hello");
+    assert.equal(r.stage, "narrate");
+    assert.ok(!r.steps.some((s) => /ELEVENLABS_API_KEY|ElevenLabs/i.test(s.what)));
+    assert.ok(r.steps.some((s) => s.command === "npx oncue kokoro setup" && s.ask === true));
+    const narrate = r.steps.find((s) => s.command === "npx oncue narrate hello")!;
+    assert.equal(narrate.ask, false);
+    assert.ok(r.steps.some((s) => s.who === "person" && /Listen to the new take/.test(s.what)));
+    assert.ok(!r.later.some((l) => l.includes("placeholder")));
+  } finally {
+    if (savedDir === undefined) delete process.env.ONCUE_KOKORO_DIR;
+    else process.env.ONCUE_KOKORO_DIR = savedDir;
+  }
+});
+
 test("an unrendered video renders next; a render then goes to the person for review", async () => {
   const ws = copy();
   assert.equal((await stageOf(ws, "hello")).stage, "render");

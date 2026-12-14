@@ -76,3 +76,42 @@ test("update mode needs a key, and leaves the old take alone", async () => {
   await assert.rejects(take(p, "update"), /ELEVENLABS_API_KEY/);
   assert.deepEqual(readFileSync(p.take), before);
 });
+
+test("Kokoro locks with settings {} and <break> joiners stay valid in frozen mode and never ask for ELEVENLABS_API_KEY", async () => {
+  const kokoroVoice: Voice = { voice_id: "af_heart", model_id: "kokoro-onnx-v1", settings: {} };
+  const p = project({
+    voice: kokoroVoice,
+    text: 'Hello there. <break time="0.9s" /> Second line.',
+  });
+  const loaded = await lockedTake({
+    folder: "platform-07",
+    script: p.script,
+    take: p.take,
+    lock: p.lock,
+    voice: kokoroVoice,
+    mode: "frozen",
+    synthesizer: () => {
+      throw new Error("should not synthesize a fresh lock");
+    },
+  });
+  assert.deepEqual(loaded.voice, kokoroVoice);
+
+  const stale = project({ voice: kokoroVoice, text: "stale text" });
+  await assert.rejects(
+    lockedTake({
+      folder: "platform-07",
+      script: stale.script,
+      take: stale.take,
+      lock: stale.lock,
+      voice: kokoroVoice,
+      mode: "frozen",
+      synthesizer: () => {
+        throw new Error("should not run");
+      },
+    }),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      return msg.includes("local Kokoro voice") && !msg.includes("ELEVENLABS_API_KEY");
+    },
+  );
+});

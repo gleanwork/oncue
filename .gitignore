@@ -4,6 +4,8 @@
 # Toolchain and build output
 node_modules/
 dist/
+__pycache__/
+*.pyc
 
 # The example's generated files
 examples/*/public/*/
