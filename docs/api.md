@@ -81,9 +81,10 @@ is `w * 628/1600`. Camera keyframe times are arrival times: a move runs over `[a
 `hero`, `statement`, `terminal`, `capture`, `permissions` (card), `flow`, `exchange`, and `end`. Their
 props are typed in `composition/src/props.ts` and drawn by `composition/src/Explainer.tsx`.
 
-To use your own composition, set `composition` in the config to a `.tsx` module whose default
-export is a React component that takes the video's props. oncue bundles it with esbuild and renders
-it the same way (see `composition/render/README.md` for the frame contract).
+To use your own composition, set `composition` in the config (repo-wide) or `build.composition` in
+a project's `video.json` (relative to the project folder) to a `.tsx` module whose default export is
+a React component that takes the video's props. oncue bundles it with esbuild and renders it the
+same way (see `composition/render/README.md` for the frame contract).
 
 A custom composition can also wrap the built-in one, to add an intro or an overlay without
 redrawing the scenes. Import it from `oncue/composition/Explainer.tsx`, and import the frame clock

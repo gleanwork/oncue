@@ -112,7 +112,7 @@ export async function assess(ws: Workspace, { rebuild, site = false, check = fal
   const projects = new Map(ws.projects().map((p) => [p.id, p]));
 
   if (rebuild) await rebuild();
-  const rendererNow = check ? null : rendererFingerprint(ws);
+  const defaultRenderer = check ? null : rendererFingerprint(ws);
 
   const siteVer = new Map<string, string>();
   if (site) {
@@ -147,7 +147,7 @@ export async function assess(ws: Workspace, { rebuild, site = false, check = fal
       const known = knownFingerprints(ver ?? {});
       if (!known.length) s.source = "unknown";
       else {
-        const now: Fingerprint = { inputs: inputsFingerprint(p), renderer: rendererNow! };
+        const now: Fingerprint = { inputs: inputsFingerprint(p), renderer: p.composition ? rendererFingerprint(ws, p) : defaultRenderer! };
         const fp = known.find((k) => jsonEqual(k, now)) ?? known.at(-1)!;
         s.changed = (["inputs", "renderer"] as const).filter((k) => now[k] !== fp[k]);
         const fresh = freshRender(p.output, p.poster, p.sidecar, now);

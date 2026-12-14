@@ -20,6 +20,7 @@ import { scanTails } from "../audio/scan.ts";
 import { compare, frameReport, isSame } from "../media/compare.ts";
 import { buildProject, narrate } from "../pipeline/build.ts";
 import { poster, rendererFor, renderProject } from "../pipeline/render.ts";
+import { approve } from "../release/approve.ts";
 import { deploy } from "../release/deploy.ts";
 import * as registry from "../release/registry.ts";
 import { sameAs as sameAsCheck } from "../release/same-as.ts";
@@ -33,7 +34,7 @@ import { expectedNarration } from "../checks/checks.ts";
 import { openPath } from "../core/open.ts";
 import { initRepo, isEsmRepo, newVideo } from "../workspace/scaffold.ts";
 import { installSkills, SKILLS_DIR, skillStates } from "../workspace/skills.ts";
-import { Workspace } from "../workspace/workspace.ts";
+import { isValidVoice, Workspace } from "../workspace/workspace.ts";
 
 async function loadRepo(): Promise<Workspace | null> {
   if (!findRoot()) return null;
@@ -189,11 +190,10 @@ videosCommand("render", "build + render + loudness + QA sheet + poster")
   .addOption(new Option("--workers <n>", "browser pages rendering in parallel").argParser(Number))
   .action(async (videos: string[], o: { all?: boolean; workers?: number }) => {
     const ws = repo();
-    const renderer = rendererFor(ws);
     const done = [];
     for (const p of ws.resolve(videos, o.all)) {
       heading(p.name);
-      await renderProject(ws, p, { renderer, workers: o.workers });
+      await renderProject(ws, p, { renderer: rendererFor(ws, p), workers: o.workers });
       done.push(p);
     }
     heading("rendered");
@@ -202,8 +202,7 @@ videosCommand("render", "build + render + loudness + QA sheet + poster")
 
 videosCommand("poster", "just the poster (from the current props)").action(async (videos: string[], o: { all?: boolean }) => {
   const ws = repo();
-  const renderer = rendererFor(ws);
-  for (const p of ws.resolve(videos, o.all)) console.log(rel(await poster(p, renderer)));
+  for (const p of ws.resolve(videos, o.all)) console.log(rel(await poster(p, rendererFor(ws, p))));
 });
 
 program
@@ -310,6 +309,24 @@ program
   });
 
 program
+  .command("approve")
+  .description("record a sign-off in video.json and refresh registry.json")
+  .argument("<video>", "folder or id")
+  .argument("<kind>", "approval kind from config metadata.approvals")
+  .requiredOption("--by <name>", "who gave the sign-off")
+  .option("--note <text>", "context or scope of the sign-off")
+  .option("--date <YYYY-MM-DD>", "date of the sign-off (default: today)")
+  .option("--json", "machine-readable result")
+  .action((video: string, kind: string, o: { by: string; note?: string; date?: string; json?: boolean }) => {
+    const ws = repo();
+    const r = approve(ws, video, kind, { by: o.by, note: o.note, date: o.date });
+    if (o.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`approved ${r.folder} (${r.kind}) by ${r.approval.by} on ${r.approval.date}`);
+    if (r.registryUpdated) console.log(`updated ${rel(ws.paths.registry)} (hosted: ${r.hosted})`);
+    if (r.remaining.length) console.log(`remaining sign-offs: ${r.remaining.join(", ")}`);
+  });
+
+program
   .command("deploy")
   .description("put hosted videos' accepted versions on the media host, then verify them")
   .option("--dry-run", "list what would be uploaded; needs no token")
@@ -354,6 +371,7 @@ program
     const buildErrors = new Map<string, string>();
     for (const p of ps) {
       // Rebuild only once the take is current (a build needs it), so the state below is fresh.
+      if (p.build.voice !== undefined && !isValidVoice(p.build.voice)) continue;
       const { text, voice } = expectedNarration(ws, p);
       if (staleness(readLock(p.lock), text, voice, existsSync(p.take))) continue;
       try {

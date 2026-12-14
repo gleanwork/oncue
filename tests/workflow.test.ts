@@ -1,9 +1,11 @@
 /** `next` (what a video needs, and who does it) and `review` (the approver's page). */
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "vitest";
+import { dumps, update } from "../src/release/registry.ts";
 import { assess } from "../src/release/status.ts";
+import { saveLedger, writeSidecar } from "../src/release/versions.ts";
 import { next } from "../src/workflow/next.ts";
 import { reviewPage, wordsToCheck } from "../src/workflow/review.ts";
 import { newVideo } from "../src/workspace/scaffold.ts";
@@ -73,4 +75,22 @@ test("the review page has the render, each scene, and a way to send feedback", (
   for (const row of readFileSync(p.tsv, "utf8").trim().split("\n")) assert.ok(html.includes(`data-scene="${row.split("\t")[0]}"`));
   assert.match(html, /Copy feedback/);
   assert.ok(existsSync(p.tsv));
+});
+
+test("sign-off stage emits oncue approve commands instead of manual JSON edits", async () => {
+  const ws = copy();
+  const p = hello(ws);
+  writeFile(p.propsPath, '{"id":"hello"}');
+  writeFile(p.output, "mp4");
+  writeFile(p.poster, "webp");
+  writeSidecar(ws, p);
+  const u = update(ws, { accept: new Set(["hello"]), duration: () => 30, transcript: () => ["Hello."] });
+  writeFileSync(ws.paths.registry, dumps(u.data));
+  saveLedger(u.ledger, ws.paths.ledger);
+
+  const r = await stageOf(ws, "hello");
+  assert.equal(r.stage, "sign-off");
+  const step = r.steps.find((s) => s.who === "agent")!;
+  assert.equal(step.command, 'npx oncue approve hello product --by "<who>" --note "<note>"');
+  assert.equal(step.ask, true);
 });

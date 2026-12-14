@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ExplainerProps } from "../../composition/src/props.ts";
 import { run } from "../core/exec.ts";
 import { fixed, round } from "../core/numbers.ts";
@@ -11,9 +11,13 @@ import type { Project } from "../workspace/project.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { type BuildOptions, buildProject } from "./build.ts";
 
-/** The renderer for a workspace: its public root, and its own composition if the config names one. */
-export const rendererFor = (ws: Workspace): Renderer =>
-  new Renderer(ws.paths.public, ws.config.composition ? join(ws.root, ws.config.composition) : undefined);
+/** The composition module for a project (or the workspace default), or undefined for the built-in Explainer. */
+export const compositionFor = (ws: Workspace, p?: Project): string | undefined =>
+  p?.composition ?? (ws.config.composition ? resolve(ws.root, ws.config.composition) : undefined);
+
+/** The renderer for a workspace or project: its public root, and its composition if one is named. */
+export const rendererFor = (ws: Workspace, p?: Project): Renderer =>
+  new Renderer(ws.paths.public, compositionFor(ws, p));
 
 /** Move the previous render to renders/archive/<name>-<mtime>.mp4, so a new one never overwrites it. */
 export function archive(p: Project): void {
@@ -70,7 +74,7 @@ export interface RenderOptions extends BuildOptions {
 /** Build, render, normalize loudness, QA sheet, poster, and the fingerprint sidecar. */
 export async function renderProject(ws: Workspace, p: Project, opts: RenderOptions = {}): Promise<string> {
   const log = opts.log ?? console.log;
-  const renderer = opts.renderer ?? rendererFor(ws);
+  const renderer = opts.renderer ?? rendererFor(ws, p);
   archive(p);
   const props = await buildProject(ws, p, { ...opts, mode: "frozen" });
   mkdirSync(p.rendersDir, { recursive: true });

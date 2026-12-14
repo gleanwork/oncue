@@ -1,4 +1,4 @@
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { readJson } from "../core/json.ts";
 import type { BuildConfig, VideoMeta } from "./types.ts";
 
@@ -63,6 +63,11 @@ export class Project {
 
   get output(): string {
     return join(this.rendersDir, this.build.output ?? `${this.name}-final.mp4`);
+  }
+
+  /** Custom composition module for this project, if `build.composition` is set. */
+  get composition(): string | null {
+    return typeof this.build.composition === "string" && this.build.composition ? resolve(this.dir, this.build.composition) : null;
   }
 
   get poster(): string {

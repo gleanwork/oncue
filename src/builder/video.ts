@@ -3,6 +3,7 @@ import { basename, isAbsolute, join } from "node:path";
 import type { CaptionWord, CaptureSceneProps, ExchangeSceneProps, ExplainerProps, SansFont, Scene } from "../../composition/src/props.ts";
 import type { Theme } from "../../composition/src/theme.ts";
 import { fail } from "../core/errors.ts";
+import { ensureRealFile } from "../core/files.ts";
 import { readJson } from "../core/json.ts";
 import { round } from "../core/numbers.ts";
 import { length } from "../core/text.ts";
@@ -126,8 +127,10 @@ export class Video {
 
   /** Copy a file into the renderer's public folder. Returns the path props use for it. */
   asset(src: string, name?: string): string {
+    const from = this.path(src);
+    ensureRealFile(from);
     const n = name ?? basename(src);
-    copyFileSync(this.path(src), join(this.publicDir, n));
+    copyFileSync(from, join(this.publicDir, n));
     return `${this.name}/${n}`;
   }
 

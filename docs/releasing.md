@@ -82,9 +82,9 @@ registry until its first accept.
 ## Sign-offs and visibility
 
 The config's `metadata.approvals` names the sign-offs; each `video.json` lists the ones that apply.
-Record each one as `{"by": "Name", "date": "YYYY-MM-DD", "note": "..."}`. `oncue check --release`
-fails while a public video has an open sign-off, lists one the config doesn't know, or uses the
-placeholder voice.
+Record each one with `oncue approve <video> <kind> --by "Name" --note "..."` (which stamps
+`YYYY-MM-DD` in `video.json` and refreshes `registry.json`). `oncue check --release` fails while a
+public video has an open sign-off, lists one the config doesn't know, or uses the placeholder voice.
 
 A video is hosted (`hosted: true` in the registry) once every sign-off that holds hosting is
 recorded. Only hosted videos are uploaded.

@@ -11,7 +11,7 @@ import type { NarrationLock } from "../narration/lock.ts";
 import { lockedTake, type NarrationMode } from "../narration/narrator.ts";
 import type { SpeechSynthesizer } from "../narration/elevenlabs.ts";
 import { isPlaceholder, placeholderSynthesizer } from "../narration/placeholder.ts";
-import { type Voice, voiceForRun } from "../narration/voice.ts";
+import type { Voice } from "../narration/voice.ts";
 import type { Project } from "../workspace/project.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 
@@ -29,15 +29,19 @@ export function synthesizerFor(voice: Voice): () => SpeechSynthesizer {
 }
 
 /** The project's locked take: regenerated only in update mode (`narrate`). */
-export function narrate(ws: Workspace, p: Project, opts: BuildOptions = {}): Promise<NarrationLock> {
-  const voice = voiceForRun(ws.houseVoice(), ws.config.narration.envPrefix);
+export async function narrate(ws: Workspace, p: Project, opts: BuildOptions = {}): Promise<NarrationLock> {
+  const mode = opts.mode ?? "frozen";
+  if (mode === "update" && p.build.voice !== undefined) {
+    fail(`${p.name}: build.voice is read-only (grandfathered take). Remove build.voice from video.json to re-narrate with catalog/voice.json.`);
+  }
+  const voice = ws.voiceFor(p);
   return lockedTake({
     folder: p.name,
     script: p.tsv,
     take: p.take,
     lock: p.lock,
     voice,
-    mode: opts.mode ?? "frozen",
+    mode,
     synthesizer: opts.synthesizer ?? synthesizerFor(voice),
     log: opts.log,
   });

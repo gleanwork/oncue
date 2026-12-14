@@ -1,9 +1,12 @@
 /** The redaction gate and the release rules. */
 import assert from "node:assert/strict";
+import { cpSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "vitest";
-import { checkRelease, Report, scanText } from "../src/checks/checks.ts";
+import { check, checkRelease, Report, scanText } from "../src/checks/checks.ts";
 import type { VideoMeta } from "../src/workspace/types.ts";
-import { exampleConfig } from "./helpers.ts";
+import { Workspace } from "../src/workspace/workspace.ts";
+import { exampleConfig, exampleRoot, tempDir, writeFile } from "./helpers.ts";
 
 const rules = exampleConfig.checks.redact;
 const scan = (rel: string, text: string) => {
@@ -68,4 +71,14 @@ test("the release gate needs every required and every listed sign-off", () => {
   assert.match(errors({}), /product/);
   assert.match(errors({ product: ok, legal: null }), /legal/);
   assert.match(errors({ product: ok, marketing: ok }), /unknown approvals/);
+});
+
+test("scanFiles fails on binary Git LFS pointers", () => {
+  const root = join(tempDir(), "repo");
+  cpSync(exampleRoot, root, { recursive: true, filter: (s) => !/[\\/](node_modules|renders|dist)([\\/]|$)/.test(s) });
+  writeFile(join(root, "projects/hello/capture/screen.png"), "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n");
+  const ws = new Workspace(root, exampleConfig);
+  const p = ws.projects().find((x) => x.name === "hello")!;
+  const r = check(ws, [p]);
+  assert.ok(r.errors.some((e) => e.includes("projects/hello/capture/screen.png") && /git lfs pull/.test(e)));
 });

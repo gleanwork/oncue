@@ -1,4 +1,5 @@
 /** The shapes of the committed JSON files that describe the videos (catalog/, projects/*\/video.json). */
+import type { Voice } from "../narration/voice.ts";
 
 export interface Track {
   id: string;
@@ -24,6 +25,10 @@ export interface BuildConfig {
   tsv?: string;
   /** Render file name under renders/ (default: <folder>-final.mp4). */
   output?: string;
+  /** Custom composition module, relative to the project folder (overrides config `composition`). */
+  composition?: string;
+  /** Read-only grandfathered voice for an existing locked take; allowed in checks and frozen builds, blocked from `narrate`. */
+  voice?: Voice;
 }
 
 export type Approval = { by: string; date?: string; [key: string]: unknown } | null;
