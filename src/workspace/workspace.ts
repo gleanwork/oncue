@@ -5,7 +5,7 @@ import type { OncueConfig } from "../config/config.ts";
 import { fail } from "../core/errors.ts";
 import { readJson } from "../core/json.ts";
 import { cmd, packageRoot, programName, setProgramName } from "../core/program.ts";
-import type { Voice } from "../narration/voice.ts";
+import { type Voice, voiceForRun } from "../narration/voice.ts";
 import { Project } from "./project.ts";
 import type { Catalog } from "./types.ts";
 
@@ -86,6 +86,11 @@ export class Workspace {
     if (!existsSync(f)) fail(`no house voice at ${f}. See the README's "Voice" section.`);
     const v = readJson<Voice>(f);
     return { voice_id: v.voice_id, model_id: v.model_id, settings: v.settings };
+  }
+
+  /** The voice for `p`: its read-only `build.voice` if set, else the house voice, with env overrides. */
+  voiceFor(p: Project, env: NodeJS.ProcessEnv = process.env): Voice {
+    return voiceForRun(p.build.voice ?? this.houseVoice(), this.config.narration.envPrefix, env);
   }
 
   /** Transcript display forms (catalog/spoken.json): [regex on the narration, written form]. */

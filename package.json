@@ -6,11 +6,11 @@
   "author": "Steve Calvert",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/scalvert/oncue.git"
+    "url": "git+https://github.com/gleanwork/oncue.git"
   },
-  "homepage": "https://github.com/scalvert/oncue#readme",
+  "homepage": "https://github.com/gleanwork/oncue#readme",
   "bugs": {
-    "url": "https://github.com/scalvert/oncue/issues"
+    "url": "https://github.com/gleanwork/oncue/issues"
   },
   "keywords": [
     "video",

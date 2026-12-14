@@ -25,7 +25,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { sha256File } from "../core/files.ts";
 import { commitLabel, walk } from "../core/git.ts";
 import { dumps, jsonEqual, readJson } from "../core/json.ts";
@@ -104,7 +104,11 @@ function installedVersion(name: string): string {
   }
 }
 
-export function rendererFingerprint(ws: Workspace): string {
+function compositionPath(ws: Workspace, p?: Project): string | null {
+  return p?.composition ?? (ws.config.composition ? resolve(ws.root, ws.config.composition) : null);
+}
+
+export function rendererFingerprint(ws: Workspace, p?: Project): string {
   const pkg = packageRoot();
   const entries: [string, string][] = [];
   const add = (root: string, label: string, dirs: [string, boolean][], single: string[] = []) => {
@@ -117,7 +121,15 @@ export function rendererFingerprint(ws: Workspace): string {
     for (const f of files) entries.push([`${label}${posix(root, f)}`, sha256File(f)]);
   };
   add(pkg, "oncue:", RENDERER_DIRS, RENDERER_SINGLE);
-  if (ws.config.composition) add(ws.root, "", [[dirname(ws.config.composition), true]]);
+  const comp = compositionPath(ws, p);
+  if (comp) {
+    const compDir = dirname(comp);
+    if (compDir === ws.root || (p && compDir === p.dir)) {
+      add(ws.root, "", [], [relative(ws.root, comp)]);
+    } else {
+      add(ws.root, "", [[relative(ws.root, compDir), true]]);
+    }
+  }
   entries.push(...PINNED_PACKAGES.map((n): [string, string] => [`npm:${n}`, installedVersion(n)]));
   return digest(entries);
 }
@@ -129,7 +141,7 @@ export function inputsFingerprint(p: Project): string | null {
 }
 
 export function fingerprint(ws: Workspace, p: Project): Fingerprint {
-  return { inputs: inputsFingerprint(p), renderer: rendererFingerprint(ws) };
+  return { inputs: inputsFingerprint(p), renderer: rendererFingerprint(ws, p) };
 }
 
 /** Every source fingerprint shown to produce this version's exact files, newest last. */
@@ -138,7 +150,15 @@ export function knownFingerprints(version: Partial<Version>): Fingerprint[] {
   return [...fps, ...(version.reproducedBy ?? []).map((r) => ({ inputs: r.inputs, renderer: r.renderer }))];
 }
 
-const commit = (ws: Workspace) => commitLabel(ws.root, [ws.config.paths.projects, ws.config.paths.catalog, ...(ws.config.composition ? [dirname(ws.config.composition)] : [])]);
+const commit = (ws: Workspace, p?: Project) => {
+  const comp = compositionPath(ws, p);
+  const compDir = comp ? dirname(comp) : null;
+  return commitLabel(ws.root, [
+    ws.config.paths.projects,
+    ws.config.paths.catalog,
+    ...(comp && compDir ? [relative(ws.root, compDir === ws.root || (p && compDir === p.dir) ? comp : compDir)] : []),
+  ]);
+};
 const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
 
 /** Local time with offset, to the second (what Python's isoformat(timespec="seconds") gives). */
@@ -159,7 +179,7 @@ export function writeSidecar(ws: Workspace, p: Project): void {
     posterSha256: sha256File(p.poster),
     fingerprint: fingerprint(ws, p),
     rendered: nowIso(),
-    commit: commit(ws),
+    commit: commit(ws, p),
   };
   writeFileSync(p.sidecar, JSON.stringify(data, null, 2) + "\n");
 }
@@ -200,9 +220,9 @@ export function latest(ledger: Ledger, videoId: string, sha: string, posterSha: 
  * Record that `fp` produces `version`'s files: its render had the same bytes as one from `sameAs`,
  * which already does. Returns false if `fp` was already known.
  */
-export function recordSameAs(ws: Workspace, version: Version, fp: Fingerprint, sameAs: Fingerprint): boolean {
+export function recordSameAs(ws: Workspace, version: Version, fp: Fingerprint, sameAs: Fingerprint, p?: Project): boolean {
   if (knownFingerprints(version).some((k) => jsonEqual(k, fp))) return false;
-  (version.reproducedBy ??= []).push({ ...fp, sameAs, date: today(), commit: commit(ws) });
+  (version.reproducedBy ??= []).push({ ...fp, sameAs, date: today(), commit: commit(ws, p) });
   return true;
 }
 
@@ -215,7 +235,7 @@ export function record(ws: Workspace, ledger: Ledger, p: Project, media: Media, 
     // record that those sources reproduce this version, so `status` counts them as current.
     const reproduced = (last.reproducedBy ?? []).map((r) => ({ inputs: r.inputs, renderer: r.renderer }));
     if (fp && !jsonEqual(fp, last.fingerprint) && !reproduced.some((r) => jsonEqual(r, fp))) {
-      (last.reproducedBy ??= []).push({ ...fp, date: today(), commit: commit(ws) });
+      (last.reproducedBy ??= []).push({ ...fp, date: today(), commit: commit(ws, p) });
     }
     return last.version;
   }
@@ -229,7 +249,7 @@ export function record(ws: Workspace, ledger: Ledger, p: Project, media: Media, 
     posterSha256: media.posterSha256,
     renderer: "frame_render",
     fingerprint: fp,
-    commit: commit(ws),
+    commit: commit(ws, p),
     note,
   });
   return n;

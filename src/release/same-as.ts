@@ -64,7 +64,7 @@ export function sameAs(ws: Workspace, other: string): { ledger: Ledger; results:
   if (!data) fail(`no ${relative(ws.root, ws.paths.registry)}: nothing is accepted yet`);
   const ledger = loadLedger(ws.paths.ledger, ws.config.ledger.comment);
   const projects = new Map(ws.projects().map((p) => [p.id, p]));
-  const renderer = rendererFingerprint(ws);
+  const defaultRenderer = rendererFingerprint(ws);
   const there = (path: string) => join(root, relative(ws.root, path));
 
   const results: SameAsResult[] = [];
@@ -79,7 +79,7 @@ export function sameAs(ws: Workspace, other: string): { ledger: Ledger; results:
       skip("its accepted files aren't in versions.json");
       continue;
     }
-    const now: Fingerprint = { inputs: inputsFingerprint(p), renderer };
+    const now: Fingerprint = { inputs: inputsFingerprint(p), renderer: p.composition ? rendererFingerprint(ws, p) : defaultRenderer };
     const known = knownFingerprints(version);
     if (known.some((k) => jsonEqual(k, now))) {
       r.outcome = "current";
@@ -111,7 +111,7 @@ export function sameAs(ws: Workspace, other: string): { ledger: Ledger; results:
       skip(`the renders differ (${old.sha !== here.sha ? "MP4" : "poster"}): compare them; accepting a new version needs a person's review`);
       continue;
     }
-    if (recordSameAs(ws, version, now, old.fp)) r.outcome = "recorded";
+    if (recordSameAs(ws, version, now, old.fp, p)) r.outcome = "recorded";
     else r.outcome = "current";
   }
   return { ledger, results };

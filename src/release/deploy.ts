@@ -25,6 +25,13 @@ import { dumps, loadRegistry, update, writeRegistry } from "./registry.ts";
 const TYPES: Record<string, string> = { mp4: "video/mp4", webp: "image/webp" };
 const typeOf = (name: string) => TYPES[name.slice(name.lastIndexOf(".") + 1)]!;
 
+async function isHosted(url: string): Promise<boolean> {
+  const r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(30_000) });
+  if (r.status === 200) return true;
+  if (r.status === 404) return false;
+  fail(`HEAD ${url}: HTTP ${r.status}`);
+}
+
 async function verify(url: string, sha: string, ctype: string): Promise<void> {
   const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!r.ok) fail(`${url}: HTTP ${r.status}`);
@@ -57,24 +64,43 @@ export async function deploy(ws: Workspace, { dryRun = false, store = ws.config.
     ...hosted.map((v): [string, string] => [v.media.file, v.media.sha256]),
     ...hosted.map((v): [string, string] => [v.media.poster, v.media.posterSha256]),
   ];
+  const cat = JSON.parse(readFileSync(ws.catalogFile, "utf8")) as { mediaBaseUrl?: string | null };
+  let base = cat.mediaBaseUrl ?? null;
+  const baseUrl = base ? base.replace(/\/+$/, "") : null;
+  const alreadyHosted = new Set<string>();
   for (const [name, sha] of files) {
     const local = join(ws.paths.media, name);
-    if (!existsSync(local) || sha256File(local) !== sha) fail(`${local} is missing or doesn't match the registry. Re-accept it first.`);
+    if (existsSync(local)) {
+      if (sha256File(local) !== sha) fail(`${local} is missing or doesn't match the registry. Re-accept it first.`);
+      continue;
+    }
+    if (baseUrl && (await isHosted(`${baseUrl}/${name}`))) {
+      alreadyHosted.add(name);
+      continue;
+    }
+    fail(`${local} is missing or doesn't match the registry. Re-accept it first.`);
   }
+  const toUpload = files.filter(([name]) => !alreadyHosted.has(name));
   if (dryRun) {
-    for (const [name] of files) log(`would upload ${name}`);
-    log(`${files.length} file(s) for ${hosted.length} hosted video(s)`);
+    for (const [name] of files) log(`${alreadyHosted.has(name) ? "exists  " : "would upload"} ${name}`);
+    log(
+      `${toUpload.length} file(s) to upload${alreadyHosted.size ? ` (${alreadyHosted.size} already hosted)` : ""} for ${hosted.length} hosted video(s)`,
+    );
     return;
   }
 
-  loadEnv(ws.paths.env);
-  const missing = store.missing?.();
-  if (missing) fail(`${store.name}: ${missing}`);
-  const cat = JSON.parse(readFileSync(ws.catalogFile, "utf8")) as { mediaBaseUrl?: string | null };
-  let base = cat.mediaBaseUrl ?? null;
+  if (toUpload.length > 0) {
+    loadEnv(ws.paths.env);
+    const missing = store.missing?.();
+    if (missing) fail(`${store.name}: ${missing}`);
+  }
   let uploaded = 0;
   for (const v of hosted) log(`${v.id.padEnd(18)} v${v.version || "?"}`);
   for (const [name] of files) {
+    if (alreadyHosted.has(name)) {
+      log(`exists   ${name}`);
+      continue;
+    }
     const r = await store.put(join(ws.paths.media, name), name, typeOf(name));
     const urlBase = r.url.slice(0, r.url.lastIndexOf("/"));
     if (base && urlBase !== base.replace(/\/+$/, "")) fail(`The store's URL is ${urlBase}, but catalog mediaBaseUrl is ${base}. Wrong token?`);

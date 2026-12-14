@@ -1,10 +1,16 @@
 /** Builder helpers: spoken text, captions, and the JSON view terminal scenes use. */
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "vitest";
+import { defaultTheme } from "../composition/src/theme.ts";
 import { captionWords, type SpokenForm } from "../src/builder/captions.ts";
 import { jsonView, type JsonPath } from "../src/builder/json-view.ts";
 import { Term } from "../src/builder/term.ts";
+import { Video } from "../src/builder/video.ts";
+import { OncueError } from "../src/core/errors.ts";
 import { spokenText } from "../src/narration/script.ts";
+import { tempDir, writeFile } from "./helpers.ts";
 
 test("spoken text drops audio tags", () => {
   assert.equal(spokenText("[upbeat] Your teams use AI. [speaking slowly] Claude."), "Your teams use AI. Claude.");
@@ -79,4 +85,30 @@ test("dropped runs collapse and kept lines are verbatim", () => {
   ]);
   assert.ok(view.lines.every((ln) => ln.trim() === "..." || full.includes(ln)));
   assert.equal(view.lines[view.line("results", 0, "t")], '      "t": "x",');
+});
+
+test("Video#asset rejects a Git LFS pointer and copies real binary files", () => {
+  const dir = tempDir();
+  const root = join(dir, "proj");
+  const publicRoot = join(dir, "public");
+  writeFile(join(root, "capture/pointer.png"), "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n");
+  writeFile(join(root, "capture/real.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+
+  const v = new Video({
+    name: "demo",
+    root,
+    publicRoot,
+    lock: { text: "", voice: { voice_id: "p", model_id: "placeholder", settings: {} }, words: [], segments: [] },
+    take: join(root, "narration.mp3"),
+    defaults: { brandLabel: "Test", theme: defaultTheme, spoken: [], sans: null },
+    log: () => {},
+  });
+
+  assert.throws(() => v.asset("capture/pointer.png"), (e: Error) => {
+    return e instanceof OncueError && /git lfs pull/.test(e.message);
+  });
+  assert.equal(existsSync(join(publicRoot, "demo", "pointer.png")), false);
+
+  assert.equal(v.asset("capture/real.png"), "demo/real.png");
+  assert.deepEqual(readFileSync(join(publicRoot, "demo", "real.png")), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
 });

@@ -10,7 +10,7 @@ export { initRepo, newVideo, type NewVideo } from "./workspace/scaffold.ts";
 export { doctor, type Finding } from "./workspace/doctor.ts";
 
 export { buildProject, narrate, summary, videoDefaults, type BuildOptions } from "./pipeline/build.ts";
-export { poster, rendererFor, renderProject } from "./pipeline/render.ts";
+export { compositionFor, poster, rendererFor, renderProject } from "./pipeline/render.ts";
 export { Renderer } from "./render/renderer.ts";
 export { bundle, explainerEntry } from "./render/page.ts";
 
@@ -23,6 +23,7 @@ export { check, checkRelease, quickCheck, Report, scanText, type CheckOptions } 
 export { compare, frameReport, isSame } from "./media/compare.ts";
 
 export * as registry from "./release/registry.ts";
+export { approve, type ApprovalRecord, type ApproveOptions, type ApproveResult } from "./release/approve.ts";
 export { deploy, type DeployOptions } from "./release/deploy.ts";
 export { status, type StatusOptions } from "./release/status.ts";
 export { inputsFingerprint, latest, loadLedger, rendererFingerprint, saveLedger, versionOf, type Ledger } from "./release/versions.ts";

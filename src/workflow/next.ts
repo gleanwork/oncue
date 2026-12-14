@@ -23,7 +23,6 @@ import { programName } from "../core/program.ts";
 import { readLock, staleness } from "../narration/lock.ts";
 import { isPlaceholder } from "../narration/placeholder.ts";
 import { readScript, takeText } from "../narration/script.ts";
-import { voiceForRun } from "../narration/voice.ts";
 import type { VideoState } from "../release/status.ts";
 import type { Project } from "../workspace/project.ts";
 import type { Workspace } from "../workspace/workspace.ts";
@@ -83,7 +82,7 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
     later,
   });
 
-  const voice = voiceForRun(ws.houseVoice(), ws.config.narration.envPrefix);
+  const voice = ws.voiceFor(p);
   const placeholder = isPlaceholder(voice);
   const later: string[] = [];
   if (placeholder) later.push("The house voice is a placeholder (tones). Before release, the person picks a real voice for catalog/voice.json.");
@@ -195,10 +194,15 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
     return report(
       "sign-off",
       `The video is approved but waiting on ${signOffs.length === 1 ? "a sign-off" : "sign-offs"}.`,
-      [
-        ...signOffs.map((o) => ({ who: "person" as const, what: `Get the ${o.key} sign-off from ${o.who}.` })),
-        { who: "agent", what: 'Record each one in video.json approvals as {"by", "date", "note"}, as the person reports it.' },
-      ],
+      signOffs.flatMap((o) => [
+        { who: "person" as const, what: `Get the ${o.key} sign-off from ${o.who}.` },
+        {
+          who: "agent" as const,
+          what: `Record the ${o.key} sign-off as the person reports it.`,
+          command: cmd(`approve ${v} ${o.key} --by "<who>" --note "<note>"`),
+          ask: true,
+        },
+      ]),
       later.filter((l) => !l.startsWith("Open sign-offs")),
     );
   }

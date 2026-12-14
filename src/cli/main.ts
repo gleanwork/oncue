@@ -20,6 +20,7 @@ import { scanTails } from "../audio/scan.ts";
 import { compare, frameReport, isSame } from "../media/compare.ts";
 import { buildProject, narrate } from "../pipeline/build.ts";
 import { poster, rendererFor, renderProject } from "../pipeline/render.ts";
+import { approve } from "../release/approve.ts";
 import { deploy } from "../release/deploy.ts";
 import * as registry from "../release/registry.ts";
 import { sameAs as sameAsCheck } from "../release/same-as.ts";
@@ -189,11 +190,10 @@ videosCommand("render", "build + render + loudness + QA sheet + poster")
   .addOption(new Option("--workers <n>", "browser pages rendering in parallel").argParser(Number))
   .action(async (videos: string[], o: { all?: boolean; workers?: number }) => {
     const ws = repo();
-    const renderer = rendererFor(ws);
     const done = [];
     for (const p of ws.resolve(videos, o.all)) {
       heading(p.name);
-      await renderProject(ws, p, { renderer, workers: o.workers });
+      await renderProject(ws, p, { renderer: rendererFor(ws, p), workers: o.workers });
       done.push(p);
     }
     heading("rendered");
@@ -202,8 +202,7 @@ videosCommand("render", "build + render + loudness + QA sheet + poster")
 
 videosCommand("poster", "just the poster (from the current props)").action(async (videos: string[], o: { all?: boolean }) => {
   const ws = repo();
-  const renderer = rendererFor(ws);
-  for (const p of ws.resolve(videos, o.all)) console.log(rel(await poster(p, renderer)));
+  for (const p of ws.resolve(videos, o.all)) console.log(rel(await poster(p, rendererFor(ws, p))));
 });
 
 program
@@ -307,6 +306,24 @@ program
     if (missing.length) {
       console.log(`note: ${missing.length} approved file(s) aren't in ${rel(ws.paths.media)} here, so a local site sync will fail: ${pyRepr(missing.slice(0, 3))}`);
     }
+  });
+
+program
+  .command("approve")
+  .description("record a sign-off in video.json and refresh registry.json")
+  .argument("<video>", "folder or id")
+  .argument("<kind>", "approval kind from config metadata.approvals")
+  .requiredOption("--by <name>", "who gave the sign-off")
+  .option("--note <text>", "context or scope of the sign-off")
+  .option("--date <YYYY-MM-DD>", "date of the sign-off (default: today)")
+  .option("--json", "machine-readable result")
+  .action((video: string, kind: string, o: { by: string; note?: string; date?: string; json?: boolean }) => {
+    const ws = repo();
+    const r = approve(ws, video, kind, { by: o.by, note: o.note, date: o.date });
+    if (o.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`approved ${r.folder} (${r.kind}) by ${r.approval.by} on ${r.approval.date}`);
+    if (r.registryUpdated) console.log(`updated ${rel(ws.paths.registry)} (hosted: ${r.hosted})`);
+    if (r.remaining.length) console.log(`remaining sign-offs: ${r.remaining.join(", ")}`);
   });
 
 program

@@ -19,7 +19,7 @@ import { loudness, probe } from "../media/ffmpeg.ts";
 import { readLock } from "../narration/lock.ts";
 import { isPlaceholder } from "../narration/placeholder.ts";
 import { readScript, takeText } from "../narration/script.ts";
-import { type Voice, voiceForRun } from "../narration/voice.ts";
+import type { Voice } from "../narration/voice.ts";
 import type { Project } from "../workspace/project.ts";
 import type { Catalog } from "../workspace/types.ts";
 import type { Workspace } from "../workspace/workspace.ts";
@@ -76,9 +76,28 @@ export function scanText(rel: string, text: string, r: Report, rules: RedactRule
 
 function scanFiles(ws: Workspace, dir: string, r: Report): void {
   for (const f of committableFiles(ws.root, dir)) {
+    const rel = relative(ws.root, f);
+    if (isLfsPointer(f)) {
+      r.err(rel, "is a Git LFS pointer. Run `git lfs pull`.");
+      continue;
+    }
     if (BINARY.has(extname(f).toLowerCase())) continue;
-    scanText(relative(ws.root, f), readLoose(f), r, ws.config.checks.redact);
+    scanText(rel, readLoose(f), r, ws.config.checks.redact);
   }
+}
+
+function isValidVoice(v: unknown): v is Voice {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.voice_id === "string" &&
+    o.voice_id.length > 0 &&
+    typeof o.model_id === "string" &&
+    o.model_id.length > 0 &&
+    typeof o.settings === "object" &&
+    o.settings !== null &&
+    !Array.isArray(o.settings)
+  );
 }
 
 function checkMeta(p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void {
@@ -105,12 +124,18 @@ function checkMeta(p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void
   }
   if (!existsSync(p.tsv)) r.err(w, `no narration script at ${basename(p.tsv)}`);
   if (!existsSync(p.buildScript)) r.err(w, `no build script at ${basename(p.buildScript)}`);
+  if (p.build.composition !== undefined && (!p.composition || !existsSync(p.composition))) {
+    r.err(w, `build.composition not found at ${p.build.composition} (paths in build.composition are relative to the project folder)`);
+  }
+  if (p.build.voice !== undefined && !isValidVoice(p.build.voice)) {
+    r.err(w, "build.voice must have voice_id, model_id, and settings");
+  }
   if (!cat.order.includes(m.id as string)) r.err(w, `${pyRepr(m.id)} isn't in catalog order, so it won't be published`);
 }
 
 /** The text and voice `narrate` would lock, without calling anything. */
 export function expectedNarration(ws: Workspace, p: Project): { text: string; voice: Voice } {
-  const voice = voiceForRun(ws.houseVoice(), ws.config.narration.envPrefix);
+  const voice = ws.voiceFor(p);
   return { text: takeText(readScript(p.tsv), voice.model_id), voice };
 }
 
@@ -124,10 +149,14 @@ function checkNarration(ws: Workspace, p: Project, r: Report): void {
     r.err(w, "narration.mp3 is a Git LFS pointer. Run `git lfs pull`.");
     return;
   }
+  if (p.build.voice !== undefined && !isValidVoice(p.build.voice)) return;
   const lock = readLock(p.lock)!;
   const { text, voice } = expectedNarration(ws, p);
   if (lock.text !== text) r.err(w, `narration is stale: ${basename(p.tsv)} changed since the take was made. Run ${cmd(`narrate ${w}`)}.`);
-  if (!jsonEqual(lock.voice, voice)) r.err(w, `narration was made with a different voice than catalog/voice.json. Run ${cmd(`narrate ${w}`)} or restore the voice.`);
+  if (!jsonEqual(lock.voice, voice)) {
+    const source = p.build.voice ? "video.json build.voice" : "catalog/voice.json";
+    r.err(w, `narration was made with a different voice than ${source}. Run ${cmd(`narrate ${w}`)} or restore the voice.`);
+  }
   if (isPlaceholder(lock.voice)) r.warn(w, "placeholder narration (tones, not a voice): set a real house voice in catalog/voice.json before release");
   if (!lock.audioSha256) r.err(w, "narration lock has no audioSha256");
   else if (lock.audioSha256 !== sha256File(p.take)) r.err(w, "narration.mp3 doesn't match its lock (audioSha256)");
