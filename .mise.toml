@@ -1,2 +1,7 @@
 [tools]
 node = "22.20.0"
+uv = "0.13.15"
+
+[tasks.setup-kokoro]
+description = "Install the local Kokoro ONNX runtime and verified model-files-v1.1 voice weights"
+run = "node --conditions=oncue-source src/cli/main.ts kokoro setup"

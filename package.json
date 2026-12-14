@@ -56,7 +56,9 @@
     "skills",
     "docs",
     "!composition/render/runtime.test.mjs",
-    "!**/*.test.*"
+    "!**/*.test.*",
+    "!**/__pycache__/**",
+    "!**/*.pyc"
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/src/cli/main.js",

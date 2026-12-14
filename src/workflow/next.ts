@@ -21,7 +21,7 @@ import { join, relative } from "node:path";
 import { metadataCheck } from "../checks/checks.ts";
 import { programName } from "../core/program.ts";
 import { readLock, staleness } from "../narration/lock.ts";
-import { isPlaceholder } from "../narration/placeholder.ts";
+import { kokoroStatus, narrationProvider } from "../narration/kokoro.ts";
 import { readScript, takeText } from "../narration/script.ts";
 import type { VideoState } from "../release/status.ts";
 import type { Project } from "../workspace/project.ts";
@@ -83,9 +83,9 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
   });
 
   const voice = p.build.voice !== undefined && !isValidVoice(p.build.voice) ? null : ws.voiceFor(p);
-  const placeholder = voice !== null && isPlaceholder(voice);
+  const provider = voice !== null ? narrationProvider(voice) : null;
   const later: string[] = [];
-  if (placeholder) later.push("The house voice is a placeholder (tones). Before release, the person picks a real voice for catalog/voice.json.");
+  if (provider === "placeholder") later.push("The house voice is a placeholder (tones). Before release, the person picks a real voice for catalog/voice.json.");
   const signOffs = openSignOffs(ws, p);
   if (signOffs.length) later.push(`Open sign-offs: ${signOffs.map((s) => `${s.key} (${s.who})`).join(", ")}.`);
 
@@ -131,19 +131,37 @@ export function next(ws: Workspace, p: Project, state: VideoState | undefined, b
         later,
       );
     }
-    const paid = !placeholder;
-    return report(
-      "narrate",
-      stale === "no locked take" ? "The script is ready to be recorded." : `The narration needs re-recording: ${stale}.`,
-      [
-        ...(paid && !process.env.ELEVENLABS_API_KEY
-          ? [{ who: "person" as const, what: "Put the ElevenLabs API key in .env as ELEVENLABS_API_KEY=... (the agent never handles the key)." }]
-          : []),
-        { who: "agent", what: paid ? "Record the narration with the house voice. It uses ElevenLabs credits." : "Record the narration (the offline placeholder voice).", command: cmd(`narrate ${v}`), ask: paid },
-        ...(paid ? [{ who: "person" as const, what: "Listen to the new take, especially names and acronyms. Say which words sound wrong." }] : []),
-      ],
-      later,
-    );
+    const summary = stale === "no locked take" ? "The script is ready to be recorded." : `The narration needs re-recording: ${stale}.`;
+    const activeProvider = narrationProvider(activeVoice);
+    let steps: Step[];
+    switch (activeProvider) {
+      case "placeholder":
+        steps = [{ who: "agent", what: "Record the narration (the offline placeholder voice).", command: cmd(`narrate ${v}`), ask: false }];
+        break;
+      case "kokoro":
+        steps = [
+          ...(!kokoroStatus().ready
+            ? [{ who: "agent" as const, what: "Install the local Kokoro runtime and voice model files (~354 MB).", command: cmd("kokoro setup"), ask: true }]
+            : []),
+          { who: "agent", what: "Record the narration locally with Kokoro.", command: cmd(`narrate ${v}`), ask: false },
+          { who: "person", what: "Listen to the new take, especially names and acronyms. Say which words sound wrong." },
+        ];
+        break;
+      case "elevenlabs":
+        steps = [
+          ...(!process.env.ELEVENLABS_API_KEY
+            ? [{ who: "person" as const, what: "Put the ElevenLabs API key in .env as ELEVENLABS_API_KEY=... (the agent never handles the key)." }]
+            : []),
+          { who: "agent", what: "Record the narration with the house voice. It uses ElevenLabs credits.", command: cmd(`narrate ${v}`), ask: true },
+          { who: "person", what: "Listen to the new take, especially names and acronyms. Say which words sound wrong." },
+        ];
+        break;
+      default: {
+        const _exhaustive: never = activeProvider;
+        throw new Error(`Unsupported narration provider: ${String(_exhaustive)}`);
+      }
+    }
+    return report("narrate", summary, steps, later);
   }
 
   if (buildError) {

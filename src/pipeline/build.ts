@@ -7,25 +7,38 @@ import { secret } from "../core/secrets.ts";
 import { localSansFont } from "../builder/fonts.ts";
 import { isVideoDefinition, Video, type VideoDefaults } from "../builder/video.ts";
 import { ElevenLabs } from "../narration/elevenlabs.ts";
+import { Kokoro, narrationProvider } from "../narration/kokoro.ts";
 import type { NarrationLock } from "../narration/lock.ts";
 import { lockedTake, type NarrationMode } from "../narration/narrator.ts";
 import type { SpeechSynthesizer } from "../narration/elevenlabs.ts";
-import { isPlaceholder, placeholderSynthesizer } from "../narration/placeholder.ts";
+import { placeholderSynthesizer } from "../narration/placeholder.ts";
 import type { Voice } from "../narration/voice.ts";
 import type { Project } from "../workspace/project.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 
 export interface BuildOptions {
   mode?: NarrationMode;
-  /** What makes a new take in update mode (default: ElevenLabs with ELEVENLABS_API_KEY). */
+  /** What makes a new take in update mode (default: chosen from the house voice provider). */
   synthesizer?: () => SpeechSynthesizer;
   log?: (line: string) => void;
 }
 
-/** What makes a take with `voice`: the offline placeholder, or ElevenLabs. */
+/** What makes a take with `voice`: the offline placeholder, local Kokoro, or ElevenLabs. */
 export function synthesizerFor(voice: Voice): () => SpeechSynthesizer {
   // Called only when a take is generated, so a 1Password reference is read only then.
-  return isPlaceholder(voice) ? () => placeholderSynthesizer : () => new ElevenLabs(secret("ELEVENLABS_API_KEY"));
+  const provider = narrationProvider(voice);
+  switch (provider) {
+    case "placeholder":
+      return () => placeholderSynthesizer;
+    case "kokoro":
+      return () => new Kokoro();
+    case "elevenlabs":
+      return () => new ElevenLabs(secret("ELEVENLABS_API_KEY"));
+    default: {
+      const _exhaustive: never = provider;
+      throw new Error(`Unsupported narration provider: ${String(_exhaustive)}`);
+    }
+  }
 }
 
 /** The project's locked take: regenerated only in update mode (`narrate`). */

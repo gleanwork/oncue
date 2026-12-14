@@ -12,8 +12,9 @@ import { findRoot } from "../config/load.ts";
 import { run } from "../core/exec.ts";
 import { loadEnv } from "../core/files.ts";
 import { isSecretReference } from "../core/secrets.ts";
-import { packageRoot } from "../core/program.ts";
-import { isPlaceholder } from "../narration/placeholder.ts";
+import { packageRoot, programName } from "../core/program.ts";
+import { kokoroStatus, narrationProvider, type NarrationProvider } from "../narration/kokoro.ts";
+import type { Voice } from "../narration/voice.ts";
 import { SKILLS_DIR, skillStates } from "./skills.ts";
 
 export interface Finding {
@@ -80,7 +81,7 @@ export async function doctor(from: string = process.cwd()): Promise<Finding[]> {
 
   const root = findRoot(from);
   out.push({ ok: root !== null, what: "oncue.config.ts", detail: root ? `repo at ${root}` : "not in an oncue repo", fix: "npx oncue init" });
-  let placeholder = true;
+  let provider: NarrationProvider = "placeholder";
   if (root) {
     loadEnv(join(root, ".env"));
     const voiceFile = join(root, "catalog", "voice.json");
@@ -103,23 +104,60 @@ export async function doctor(from: string = process.cwd()): Promise<Finding[]> {
     }
     if (voice) {
       try {
-        placeholder = isPlaceholder(JSON.parse(readFileSync(voiceFile, "utf8")) as { voice_id: string });
+        const parsed = JSON.parse(readFileSync(voiceFile, "utf8")) as Partial<Voice>;
+        provider = narrationProvider({ voice_id: parsed.voice_id ?? "", model_id: parsed.model_id ?? "" });
       } catch {
-        placeholder = true;
+        provider = "placeholder";
       }
     }
   }
-  out.push({
-    ok: Boolean(process.env.ELEVENLABS_API_KEY),
-    // Only `narrate` needs it: building, rendering, and checking use the locked takes.
-    optional: true,
-    what: "ELEVENLABS_API_KEY",
-    detail: placeholder
-      ? "not needed yet: the house voice is the offline placeholder"
-      : isSecretReference(process.env.ELEVENLABS_API_KEY)
-        ? "a 1Password reference; narrate reads it with the op CLI when it records"
-        : "needed to record narration with the house voice; builds and renders use the locked takes",
-    fix: "the person adds ELEVENLABS_API_KEY=... to .env themselves (never paste a key into a chat)",
-  });
+  switch (provider) {
+    case "kokoro": {
+      const k = kokoroStatus();
+      out.push({
+        ok: k.uv,
+        optional: true,
+        what: "Kokoro runtime (uv)",
+        detail: k.uv
+          ? "uv is installed for managing the local Kokoro Python environment"
+          : "needed to install the local Kokoro runtime for `narrate`; builds and renders use the locked takes",
+        fix: "mise install (or install uv from https://docs.astral.sh/uv/)",
+      });
+      const missing: string[] = [];
+      if (!k.kokoroPackage) missing.push("Python runtime");
+      if (!k.model) missing.push("model");
+      if (!k.voices) missing.push("voices");
+      out.push({
+        ok: k.ready,
+        optional: true,
+        what: "Kokoro model",
+        detail: k.ready
+          ? `ready in ${k.paths.dir}`
+          : `missing ${missing.join(", ")} in ${k.paths.dir}; needed to record narration with the house voice (builds and renders use the locked takes)`,
+        fix: `${programName()} kokoro setup`,
+      });
+      break;
+    }
+    case "elevenlabs":
+    case "placeholder":
+      out.push({
+        ok: Boolean(process.env.ELEVENLABS_API_KEY),
+        // Only `narrate` needs it: building, rendering, and checking use the locked takes.
+        optional: true,
+        what: "ELEVENLABS_API_KEY",
+        detail:
+          provider === "placeholder"
+            ? "not needed yet: the house voice is the offline placeholder"
+            : isSecretReference(process.env.ELEVENLABS_API_KEY)
+              ? "a 1Password reference; narrate reads it with the op CLI when it records"
+              : "needed to record narration with the house voice; builds and renders use the locked takes",
+        fix: "the person adds ELEVENLABS_API_KEY=... to .env themselves (never paste a key into a chat)",
+      });
+      break;
+    default: {
+      const _exhaustive: never = provider;
+      throw new Error(`Unsupported narration provider: ${String(_exhaustive)}`);
+    }
+  }
   return out;
 }
