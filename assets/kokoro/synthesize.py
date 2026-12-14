@@ -127,7 +127,10 @@ def align_words_to_timings(
     # to actual_str index [0..len(actual_str)].
     boundary: list[int] = [0] * (len(expected_str) + 1)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        span_i = max(1, i2 - i1)
+        if tag == "insert":
+            boundary[i1] = j2
+            continue
+        span_i = i2 - i1
         span_j = j2 - j1
         if tag == "equal":
             for k in range(span_i + 1):

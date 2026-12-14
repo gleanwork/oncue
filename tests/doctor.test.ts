@@ -38,7 +38,8 @@ test("a Kokoro house voice checks runtime and model optionally and never asks fo
     assert.equal(uv.optional, true);
     assert.equal(model.ok, false);
     assert.equal(model.optional, true);
-    assert.match(model.fix ?? "", /setup-kokoro/);
+    assert.equal(model.fix, "npx oncue kokoro setup");
+    assert.doesNotMatch(model.fix ?? "", /mise run setup-kokoro/);
   } finally {
     if (savedDir === undefined) delete process.env.ONCUE_KOKORO_DIR;
     else process.env.ONCUE_KOKORO_DIR = savedDir;

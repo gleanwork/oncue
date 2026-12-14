@@ -14,8 +14,10 @@ import {
   Kokoro,
   KOKORO_DEFAULT_LANG,
   KOKORO_DEFAULT_SPEED,
+  KOKORO_VERSION,
   kokoroCacheDir,
   kokoroPaths,
+  kokoroStatus,
   narrationProvider,
   parseTakeParts,
   resolveKokoroLang,
@@ -223,16 +225,52 @@ test("Kokoro.synthesize() runs through lockedTake(), inserts <break> silences, e
   assert.deepEqual(frozen, lock);
 });
 
-test("kokoroCacheDir and kokoroPaths respect environment overrides", () => {
+test("kokoroCacheDir, kokoroPaths, and missing-setup error use consumer-safe setup hints", async () => {
   const env = { ONCUE_KOKORO_DIR: "/custom/kokoro" };
   assert.equal(kokoroCacheDir(env), "/custom/kokoro");
   const p = kokoroPaths({ ...env, ONCUE_KOKORO_MODEL: "/m.onnx", ONCUE_KOKORO_VOICES: "/v.bin", ONCUE_KOKORO_PYTHON: "/py" });
   assert.equal(p.model, "/m.onnx");
   assert.equal(p.voices, "/v.bin");
   assert.equal(p.python, "/py");
+
+  const emptyCache = tempDir();
+  const synth = new Kokoro({ env: { ...process.env, ONCUE_KOKORO_DIR: emptyCache } });
+  await assert.rejects(synth.synthesize("Hello.", KOKORO_VOICE), (err: unknown) => {
+    const msg = (err as Error).message;
+    return msg.includes("kokoro setup") && !msg.includes("mise run setup-kokoro");
+  });
 });
 
-test("Python worker align_words_to_timings handles 1-to-1, multi-group hyphens/numbers, and SequenceMatcher fallback", () => {
+test("kokoroStatus checks the exact pinned kokoro-onnx package version", () => {
+  const dir = tempDir();
+  const site = join(dir, "site");
+  writeFile(join(dir, "kokoro-v1.0.onnx"), "model");
+  writeFile(join(dir, "voices-v1.0.bin"), "voices");
+  const py = run("python3", ["-B", "-c", "import sys; print(sys.executable)"]).stdout.trim();
+  const baseEnv = {
+    ...process.env,
+    ONCUE_KOKORO_DIR: dir,
+    ONCUE_KOKORO_PYTHON: py,
+    PYTHONPATH: site,
+  };
+
+  // Wrong version fails kokoroPackage check so setup upgrades it without --force.
+  writeFile(join(site, "kokoro_onnx-0.5.0.dist-info", "METADATA"), "Metadata-Version: 2.1\nName: kokoro-onnx\nVersion: 0.5.0\n");
+  assert.equal(kokoroStatus(baseEnv).kokoroPackage, false);
+  assert.equal(kokoroStatus(baseEnv).ready, false);
+
+  // Exact pinned version passes.
+  const exactSite = join(dir, "site-exact");
+  writeFile(
+    join(exactSite, `kokoro_onnx-${KOKORO_VERSION}.dist-info`, "METADATA"),
+    `Metadata-Version: 2.1\nName: kokoro-onnx\nVersion: ${KOKORO_VERSION}\n`,
+  );
+  const exactStatus = kokoroStatus({ ...baseEnv, PYTHONPATH: exactSite });
+  assert.equal(exactStatus.kokoroPackage, true);
+  assert.equal(exactStatus.ready, true);
+});
+
+test("Python worker align_words_to_timings handles 1-to-1, multi-group hyphens/numbers, and SequenceMatcher inserts", () => {
   const scriptDir = join(packageRoot(), "assets", "kokoro");
   const py = `
 import json, sys
@@ -260,10 +298,46 @@ raw2 = [
 timings2 = [PhonemeTiming(p, s, e) for p, s, e in raw2]
 spans2 = align_words_to_timings(["Release", "Note", "agents"], timings2, 1.0, lambda w: {"Release": "ɹi", "Note": "no", "agents": "ed"}[w])
 
-print(json.dumps({"spans1": spans1, "spans2": spans2}))
+# 3. Regression: trailing, leading, and mid-string SequenceMatcher "insert" opcodes must not raise IndexError
+raw_trailing = [
+    ("h", 0.0, 0.1), ("ə", 0.1, 0.2), ("l", 0.2, 0.3), ("o", 0.3, 0.4),
+    ("w", 0.4, 0.5), ("ɜ", 0.5, 0.6), ("l", 0.6, 0.7), ("d", 0.7, 0.8),
+    ("!", 0.8, 0.9),
+]
+spans_trailing = align_words_to_timings(
+    ["Hello", "world."],
+    [PhonemeTiming(p, s, e) for p, s, e in raw_trailing],
+    0.9,
+    lambda w: {"Hello": "həlo", "world.": "wɜld"}[w],
+)
+
+raw_leading_mid = [
+    ("x", 0.0, 0.1),
+    ("a", 0.1, 0.2), ("b", 0.2, 0.3),
+    ("y", 0.3, 0.4),
+    ("c", 0.4, 0.5), ("d", 0.5, 0.6),
+]
+spans_leading_mid = align_words_to_timings(
+    ["one", "two"],
+    [PhonemeTiming(p, s, e) for p, s, e in raw_leading_mid],
+    0.6,
+    lambda w: {"one": "ab", "two": "cd"}[w],
+)
+
+print(json.dumps({
+    "spans1": spans1,
+    "spans2": spans2,
+    "spans_trailing": spans_trailing,
+    "spans_leading_mid": spans_leading_mid,
+}))
 `;
   const r = run("python3", ["-B", "-c", py]);
-  const parsed = JSON.parse(r.stdout) as { spans1: [number, number][]; spans2: [number, number][] };
+  const parsed = JSON.parse(r.stdout) as {
+    spans1: [number, number][];
+    spans2: [number, number][];
+    spans_trailing: [number, number][];
+    spans_leading_mid: [number, number][];
+  };
   assert.deepEqual(parsed.spans1, [
     [0.0, 0.4],
     [0.4, 0.4],
@@ -274,5 +348,13 @@ print(json.dumps({"spans1": spans1, "spans2": spans2}))
     [0.0, 0.2],
     [0.2, 0.4],
     [0.4, 1.0],
+  ]);
+  assert.deepEqual(parsed.spans_trailing, [
+    [0.0, 0.4],
+    [0.4, 0.9],
+  ]);
+  assert.deepEqual(parsed.spans_leading_mid, [
+    [0.1, 0.4],
+    [0.4, 0.6],
   ]);
 });

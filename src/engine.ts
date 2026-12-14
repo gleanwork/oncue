@@ -23,6 +23,7 @@ export {
   KOKORO_DEFAULT_LANG,
   KOKORO_DEFAULT_SPEED,
   KOKORO_FILES,
+  KOKORO_VERSION,
   kokoroCacheDir,
   kokoroPaths,
   kokoroStatus,

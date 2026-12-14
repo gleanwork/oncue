@@ -12,7 +12,7 @@ import { findRoot } from "../config/load.ts";
 import { run } from "../core/exec.ts";
 import { loadEnv } from "../core/files.ts";
 import { isSecretReference } from "../core/secrets.ts";
-import { cmd, packageRoot } from "../core/program.ts";
+import { packageRoot, programName } from "../core/program.ts";
 import { kokoroStatus, narrationProvider, type NarrationProvider } from "../narration/kokoro.ts";
 import type { Voice } from "../narration/voice.ts";
 import { SKILLS_DIR, skillStates } from "./skills.ts";
@@ -134,7 +134,7 @@ export async function doctor(from: string = process.cwd()): Promise<Finding[]> {
         detail: k.ready
           ? `ready in ${k.paths.dir}`
           : `missing ${missing.join(", ")} in ${k.paths.dir}; needed to record narration with the house voice (builds and renders use the locked takes)`,
-        fix: `mise run setup-kokoro (or ${cmd("kokoro setup")})`,
+        fix: `${programName()} kokoro setup`,
       });
       break;
     }

@@ -29,7 +29,8 @@ import type { Voice } from "./voice.ts";
 export const KOKORO_MODEL_PREFIX = "kokoro-";
 export const KOKORO_DEFAULT_SPEED = 0.83;
 export const KOKORO_DEFAULT_LANG = "en-us";
-export const KOKORO_PACKAGE = "kokoro-onnx==0.6.1";
+export const KOKORO_VERSION = "0.6.1";
+export const KOKORO_PACKAGE = `kokoro-onnx==${KOKORO_VERSION}`;
 export const KOKORO_PYTHON_VERSION = "3.12";
 export const KOKORO_RELEASE_TAG = "model-files-v1.1";
 
@@ -271,7 +272,14 @@ export function kokoroStatus(env: NodeJS.ProcessEnv = process.env): KokoroStatus
     python &&
     hasCommand(
       paths.python,
-      ["-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('kokoro_onnx') else 1)"],
+      [
+        "-c",
+        `import importlib.metadata as m, sys
+try:
+    sys.exit(0 if m.version("kokoro-onnx") == ${JSON.stringify(KOKORO_VERSION)} else 1)
+except m.PackageNotFoundError:
+    sys.exit(1)`,
+      ],
       env,
     );
   const model = existsSync(paths.model);
@@ -401,9 +409,7 @@ function runPythonWorker(req: KokoroWorkerRequest, env: NodeJS.ProcessEnv): Koko
     if (!status.kokoroPackage) missing.push(`Python runtime (${status.paths.python})`);
     if (!status.model) missing.push(`model (${status.paths.model})`);
     if (!status.voices) missing.push(`voices (${status.paths.voices})`);
-    throw new OncueError(
-      `Kokoro isn't set up yet (missing ${missing.join(", ")}). Run \`mise run setup-kokoro\` or ${cmd("kokoro setup")}.`,
-    );
+    throw new OncueError(`Kokoro isn't set up yet (missing ${missing.join(", ")}). Run ${cmd("kokoro setup")}.`);
   }
   const r = run(status.paths.python, ["-B", workerScript()], { input: JSON.stringify(req), env });
   try {
