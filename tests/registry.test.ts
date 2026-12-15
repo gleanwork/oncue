@@ -152,6 +152,32 @@ test("accept resolves either the project folder name or the video.json id", () =
   assert.deepEqual(byVideoId.accepted, ["hello-video"]);
 });
 
+test("accept fails loudly when a name collides between one video's folder and another's id", () => {
+  const root = join(tempDir(), "repo");
+  cpSync(exampleRoot, root, { recursive: true, filter: (s) => !/[\\/](node_modules|renders|dist)([\\/]|$)/.test(s) });
+  // Folder `hello` gets id `hello-v2`, while folder `search-api` gets id `hello`.
+  const helloMetaPath = join(root, "projects/hello/video.json");
+  const helloMeta = JSON.parse(readFileSync(helloMetaPath, "utf8")) as Record<string, unknown>;
+  helloMeta.id = "hello-v2";
+  writeFileSync(helloMetaPath, JSON.stringify(helloMeta, null, 2) + "\n");
+
+  const searchMetaPath = join(root, "projects/search-api/video.json");
+  const searchMeta = JSON.parse(readFileSync(searchMetaPath, "utf8")) as Record<string, unknown>;
+  searchMeta.id = "hello";
+  writeFileSync(searchMetaPath, JSON.stringify(searchMeta, null, 2) + "\n");
+
+  const catPath = join(root, "catalog/catalog.json");
+  const cat = JSON.parse(readFileSync(catPath, "utf8")) as { order: string[] };
+  cat.order = ["hello-v2", "hello"];
+  writeFileSync(catPath, JSON.stringify(cat, null, 2) + "\n");
+
+  const ws = new Workspace(root, exampleConfig);
+  assert.throws(
+    () => update(ws, { accept: new Set(["hello"]), prior: empty, duration: () => 45, transcript: () => ["Line."] }),
+    (e: Error) => e instanceof OncueError && /matches multiple videos: hello \(id: hello-v2\), search-api \(id: hello\)/.test(e.message),
+  );
+});
+
 test("missingMediaNote scopes the message to local site previews when mediaBaseUrl is set", () => {
   const { ws, dir, run } = setup();
   const data = run({ mediaFrom: renders(dir, "v1"), acceptAll: true, writeMedia: false, prior: empty }).data;

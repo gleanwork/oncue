@@ -22,7 +22,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { fail, OncueError } from "../core/errors.ts";
+import { fail } from "../core/errors.ts";
 import { sha256File } from "../core/files.ts";
 import { dumps as jsonDumps, jsonEqual, readJson } from "../core/json.ts";
 import { round } from "../core/numbers.ts";
@@ -157,18 +157,18 @@ export function update(ws: Workspace, o: UpdateOptions = {}): Update {
   const prior = o.prior !== undefined && o.prior !== null ? o.prior : (loadRegistry(ws.paths.registry) ?? { videos: [] as RegistryVideo[] });
   const oldById = new Map((prior.videos ?? []).map((v) => [v.id, v]));
   const ps = ws.projects().filter((p) => cat.order.includes(p.id));
-  const catalogIds = new Set(ps.map((p) => p.id));
   const accept = new Set<string>();
   const unknown: string[] = [];
   for (const name of o.accept ?? []) {
-    let resolved: Project | null = null;
-    try {
-      resolved = ws.resolve([name])[0]!;
-    } catch (e) {
-      if (!(e instanceof OncueError)) throw e;
+    const matches = ps.filter((p) => p.id === name || p.name === name);
+    if (matches.length === 0) {
+      unknown.push(name);
+    } else if (matches.length > 1) {
+      const desc = matches.map((p) => `${p.name} (id: ${p.id})`).join(", ");
+      fail(`--accept: '${name}' matches multiple videos: ${desc}`);
+    } else {
+      accept.add(matches[0]!.id);
     }
-    if (resolved && catalogIds.has(resolved.id)) accept.add(resolved.id);
-    else unknown.push(name);
   }
   unknown.sort();
   if (unknown.length) fail(`--accept: no such video in the catalog: ${JSON.stringify(unknown)}`);

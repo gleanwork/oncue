@@ -141,3 +141,45 @@ test("check fails on untouched scaffold placeholders from the workspace video te
   writeFileSync(sbPath, "# Real Title\n\n## Claims\n\n- ...\n");
   assert.ok(check(ws, [hello()]).errors.some((e) => /STORYBOARD\.md still has untouched template placeholder/.test(e)));
 });
+
+test("custom STORYBOARD.md template with __FOLDER__/__TITLE__ and kept boilerplate passes once completed", () => {
+  const root = join(tempDir(), "repo");
+  cpSync(exampleRoot, root, { recursive: true, filter: (s) => !/[\\/](node_modules|renders|dist)([\\/]|$)/.test(s) });
+
+  const tplDir = join(root, "templates/video");
+  writeFile(
+    join(tplDir, "STORYBOARD.md"),
+    [
+      "# __TITLE__",
+      "",
+      "**Build:** `npx oncue render __FOLDER__`",
+      "---",
+      "## Claims",
+      "",
+      "- ...",
+      "",
+      "## Captures",
+      "",
+      "No captures.",
+      "",
+    ].join("\n"),
+  );
+
+  const ws = new Workspace(root, { ...exampleConfig, paths: { ...exampleConfig.paths, videoTemplate: "templates/video" } });
+  const hello = () => ws.projects().find((x) => x.name === "hello")!;
+  const sbPath = join(root, "projects/hello/STORYBOARD.md");
+
+  // Exact substituted template (still containing `- ...`) fails check.
+  writeFileSync(
+    sbPath,
+    "# Acme in one minute\n\n**Build:** `npx oncue render hello`\n---\n## Claims\n\n- ...\n\n## Captures\n\nNo captures.\n",
+  );
+  assert.ok(check(ws, [hello()]).errors.some((e) => /STORYBOARD\.md still has untouched template placeholder/.test(e)));
+
+  // Replacing `- ...` while keeping substituted lines and boilerplate (`---`, `No captures.`) passes.
+  writeFileSync(
+    sbPath,
+    "# Acme in one minute\n\n**Build:** `npx oncue render hello`\n---\n## Claims\n\n- Verified against Acme docs.\n\n## Captures\n\nNo captures.\n",
+  );
+  assert.deepEqual(check(ws, [hello()]).errors, []);
+});

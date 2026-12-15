@@ -113,6 +113,20 @@ test("CLI new mentions updating build.ts cues, and narrate prints locked take be
   assert.match(run.stderr, /narration take was recorded and locked/);
   assert.match(run.stderr, /building projects\/intro\/build\.ts failed/);
   assert.match(run.stderr, /build intro.*no need to re-narrate/);
+
+  // Fixing build.ts cues lets `oncue build intro` succeed using the saved take without re-narrating.
+  const buildPath = join(dir, "projects/intro/build.ts");
+  const fixedBuild = readFileSync(buildPath, "utf8")
+    .replaceAll("one short sentence", "Welcome to Acme")
+    .replaceAll("one idea", "runs locally");
+  writeFileSync(buildPath, fixedBuild);
+
+  const buildRun = spawnSync(process.execPath, ["--conditions=oncue-source", cliPath, "build", "intro"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  assert.equal(buildRun.status, 0, buildRun.stderr);
+  assert.ok(existsSync(join(dir, "public/intro/props.json")));
 });
 
 test("a repo's own composition replaces the Explainer", async () => {
