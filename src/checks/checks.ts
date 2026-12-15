@@ -86,7 +86,44 @@ function scanFiles(ws: Workspace, dir: string, r: Report): void {
   }
 }
 
-function checkMeta(p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void {
+/** Non-structural lines in a template STORYBOARD.md that signal untouched scaffold placeholders. */
+function storyboardPlaceholderLines(template: string): string[] {
+  return template
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && (l === "# Title" || l.includes("<folder>") || l.includes("...") || l.includes("YYYY-MM-DD") || (!l.startsWith("#") && !l.startsWith("|"))));
+}
+
+function checkPlaceholders(ws: Workspace, p: Project, m: Record<string, unknown>, r: Report): void {
+  const w = p.name;
+  const tplMetaPath = join(ws.paths.videoTemplate, "video.json");
+  if (existsSync(tplMetaPath)) {
+    const tplMeta = readJson<Record<string, unknown>>(tplMetaPath);
+    if (typeof tplMeta.summary === "string" && tplMeta.summary && m.summary === tplMeta.summary) {
+      r.err(w, "video.json summary still has the template placeholder");
+    }
+    const tplRelated = tplMeta.related as { doc?: unknown; docLabel?: unknown } | undefined;
+    const related = m.related as { doc?: unknown; docLabel?: unknown } | undefined;
+    if (typeof tplRelated?.doc === "string" && tplRelated.doc && related?.doc === tplRelated.doc) {
+      r.err(w, "video.json related.doc still has the template placeholder");
+    }
+    if (typeof tplRelated?.docLabel === "string" && tplRelated.docLabel && related?.docLabel === tplRelated.docLabel) {
+      r.err(w, "video.json related.docLabel still has the template placeholder");
+    }
+  }
+  const sbPath = join(p.dir, "STORYBOARD.md");
+  const tplSbPath = join(ws.paths.videoTemplate, "STORYBOARD.md");
+  if (existsSync(sbPath) && existsSync(tplSbPath)) {
+    const sb = readFileSync(sbPath, "utf8");
+    const tplSb = readFileSync(tplSbPath, "utf8").replaceAll("__FOLDER__", p.name).replaceAll("__TITLE__", String(m.title ?? ""));
+    const sbLines = new Set(sb.split(/\r?\n/).map((l) => l.trim()));
+    if (sb.trim() === tplSb.trim() || storyboardPlaceholderLines(tplSb).some((l) => sbLines.has(l))) {
+      r.err(w, "STORYBOARD.md still has untouched template placeholder text");
+    }
+  }
+}
+
+function checkMeta(ws: Workspace, p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void {
   const m = p.meta as unknown as Record<string, unknown>;
   const w = p.name;
   const { visibilities, types, summaryMax, approvals } = c.metadata;
@@ -117,6 +154,7 @@ function checkMeta(p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void
     r.err(w, "build.voice must have voice_id, model_id, and settings");
   }
   if (!cat.order.includes(m.id as string)) r.err(w, `${pyRepr(m.id)} isn't in catalog order, so it won't be published`);
+  checkPlaceholders(ws, p, m, r);
 }
 
 /** The text and voice `narrate` would lock, without calling anything. */
@@ -205,14 +243,14 @@ export function checkRelease(p: Pick<Project, "name" | "meta">, kinds: Record<st
 /** Only the video.json and catalog checks (what `next` reports as fixes). */
 export function metadataCheck(ws: Workspace, p: Project): Report {
   const r = new Report();
-  checkMeta(p, ws.catalog(), ws.config, r);
+  checkMeta(ws, p, ws.catalog(), ws.config, r);
   return r;
 }
 
 /** The quick checks `list` shows: metadata and narration, no file scans or media. */
 export function quickCheck(ws: Workspace, p: Project): Report {
   const r = new Report();
-  checkMeta(p, ws.catalog(), ws.config, r);
+  checkMeta(ws, p, ws.catalog(), ws.config, r);
   checkNarration(ws, p, r);
   return r;
 }
@@ -234,7 +272,7 @@ export function check(ws: Workspace, projects: Project[], { media = false, relea
   }
   for (const vid of cat.order) if (!ids.has(vid)) r.err("catalog/catalog.json", `order lists ${pyRepr(vid)}, which has no project`);
   for (const p of projects) {
-    checkMeta(p, cat, ws.config, r);
+    checkMeta(ws, p, cat, ws.config, r);
     checkNarration(ws, p, r);
     scanFiles(ws, p.dir, r);
     if (media) checkRender(p, r);

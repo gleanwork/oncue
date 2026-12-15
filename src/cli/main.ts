@@ -190,7 +190,7 @@ program
   .action((folder: string, o: { id: string; title: string; track: string }) => {
     const ws = repo();
     const dst = newVideo(ws, { folder, ...o });
-    console.log(`created ${rel(dst)}. Next: write narration.tsv, then ${cmd(`narrate ${folder}`)}.`);
+    console.log(`created ${rel(dst)}. Next: write narration.tsv, update build.ts cues to match, then ${cmd(`narrate ${folder}`)}.`);
   });
 
 const videosCommand = (name: string, description: string) =>
@@ -201,9 +201,17 @@ videosCommand("narrate", "(re)generate the narration take with the house voice (
   for (const p of ws.resolve(videos, o.all)) {
     heading(p.name);
     await narrate(ws, p, { mode: "update" });
-    await buildProject(ws, p, { mode: "frozen" });
     for (const f of scanTails(p.lock)) console.log(`  ${f.segment}: sound after the aligned end (${pyFloat(f.from)}-${pyFloat(f.to)}s) -> ${f.verdict}`);
     console.log(`  locked take: ${rel(p.take)}. Listen to it before you commit it.`);
+    try {
+      await buildProject(ws, p, { mode: "frozen" });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      fail(
+        `${p.name}: narration take was recorded and locked (${rel(p.take)}), but building ${rel(p.buildScript)} failed: ${msg}\n` +
+          `Fix ${rel(p.buildScript)}, then run ${cmd(`build ${p.name}`)} (no need to re-narrate).`,
+      );
+    }
   }
 });
 
@@ -283,7 +291,7 @@ program
 program
   .command("registry")
   .description("update registry.json (what the site pulls); --accept approves renders")
-  .option("--accept <ids...>", "approve these videos' current renders", [])
+  .option("--accept <videos...>", "approve these videos' current renders (folders or ids)", [])
   .option("--accept-all", "approve every video's current render")
   .option("--media-from <dir>", "accept <DIR>/videos/<id>.mp4 + <DIR>/posters/<id>.webp instead of renders")
   .option("--check", "fail if registry.json is stale (CI); writes nothing")
@@ -331,10 +339,8 @@ program
     for (const i of u.accepted) console.log(`accepted ${i}: v${byId.get(i)!.version}`);
     if (u.accepted.length) console.log(`next: ${cmd("deploy")}, then commit ${rel(ws.paths.registry)} and ${rel(ws.paths.ledger)}`);
     console.log(`${next !== old ? "wrote" : "unchanged"} registry.json (${u.data.videos.length} videos)`);
-    const missing = registry.missingMedia(ws, u.data);
-    if (missing.length) {
-      console.log(`note: ${missing.length} approved file(s) aren't in ${rel(ws.paths.media)} here, so a local site sync will fail: ${pyRepr(missing.slice(0, 3))}`);
-    }
+    const note = registry.missingMediaNote(ws, u.data, rel(ws.paths.media));
+    if (note) console.log(note);
   });
 
 program

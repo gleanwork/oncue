@@ -1,5 +1,6 @@
 /** A new user's first run: init, new, narrate (placeholder), build, check. No keys, no network. */
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,7 @@ import { Workspace } from "../src/workspace/workspace.ts";
 import { tempDir } from "./helpers.ts";
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+const cliPath = join(pkg, "src", "cli", "main.ts");
 
 /** A fresh repo that has oncue installed (a symlink to this checkout). */
 function freshRepo(): string {
@@ -59,11 +61,58 @@ test("a new repo narrates, builds, and checks without an API key", async () => {
   assert.equal(props.scenes.length, 3);
   assert.equal(props.brandLabel, "Acme");
   assert.ok(existsSync(p.propsPath));
-  const r = check(ws, ws.projects());
+
+  // Untouched scaffold placeholders fail check until replaced.
+  const untouched = check(ws, ws.projects());
+  assert.ok(untouched.errors.some((e) => /summary still has the template placeholder/.test(e)));
+  assert.ok(untouched.errors.some((e) => /related\.doc still has the template placeholder/.test(e)));
+  assert.ok(untouched.errors.some((e) => /related\.docLabel still has the template placeholder/.test(e)));
+  assert.ok(untouched.errors.some((e) => /STORYBOARD\.md still has untouched template placeholder/.test(e)));
+
+  const metaPath = join(p.dir, "video.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+  meta.summary = "Build your first Acme workflow.";
+  meta.related = { doc: "/getting-started", docLabel: "Getting started" };
+  writeFileSync(metaPath, JSON.stringify(meta, null, 2) + "\n");
+  writeFileSync(join(p.dir, "STORYBOARD.md"), "# Hello\n\n## Claims\n\nIntro video.\n");
+
+  const fresh = await Workspace.load(dir);
+  const r = check(fresh, fresh.projects());
   assert.deepEqual(r.errors, []);
   assert.ok(r.warnings.some((w) => /placeholder narration/.test(w)));
-  const release = check(ws, ws.projects(), { release: true });
+  const release = check(fresh, fresh.projects(), { release: true });
   assert.ok(release.errors.some((e) => /placeholder narration can't be released/.test(e)));
+});
+
+test("CLI new mentions updating build.ts cues, and narrate prints locked take before build failure", () => {
+  const dir = freshRepo();
+  initRepo(dir, "Acme");
+
+  const newOut = execFileSync(
+    process.execPath,
+    ["--conditions=oncue-source", cliPath, "new", "intro", "--id", "intro", "--title", "Intro", "--track", "getting-started"],
+    { cwd: dir, encoding: "utf8" },
+  );
+  assert.match(newOut, /update build\.ts cues/);
+  assert.match(newOut, /narrate intro/);
+
+  // Replace narration.tsv without updating the scaffolded cues in build.ts.
+  writeFileSync(
+    join(dir, "projects/intro/narration.tsv"),
+    "s1\tWelcome to Acme.\ns2\tEverything runs locally.\ns3\tVisit docs dot acme dot dev.\n",
+  );
+
+  const run = spawnSync(process.execPath, ["--conditions=oncue-source", cliPath, "narrate", "intro"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 1);
+  assert.ok(existsSync(join(dir, "projects/intro/assets/audio/narration.mp3")));
+  assert.ok(existsSync(join(dir, "projects/intro/assets/audio/narration_words.json")));
+  assert.match(run.stdout, /locked take: projects\/intro\/assets\/audio\/narration\.mp3/);
+  assert.match(run.stderr, /narration take was recorded and locked/);
+  assert.match(run.stderr, /building projects\/intro\/build\.ts failed/);
+  assert.match(run.stderr, /build intro.*no need to re-narrate/);
 });
 
 test("a repo's own composition replaces the Explainer", async () => {

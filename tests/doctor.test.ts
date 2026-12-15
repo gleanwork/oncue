@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "vitest";
-import { doctor } from "../src/workspace/doctor.ts";
+import { doctor, installHint } from "../src/workspace/doctor.ts";
 import { tempDir, writeFile } from "./helpers.ts";
 
 test("a missing ElevenLabs key never fails doctor, even with a real voice: only narrate needs it", async () => {
@@ -44,5 +44,18 @@ test("a Kokoro house voice checks runtime and model optionally and never asks fo
     if (savedDir === undefined) delete process.env.ONCUE_KOKORO_DIR;
     else process.env.ONCUE_KOKORO_DIR = savedDir;
     if (savedKey !== undefined) process.env.ELEVENLABS_API_KEY = savedKey;
+  }
+});
+
+test("Linux apt-get install fix hints are prefixed with sudo apt-get update &&", async () => {
+  assert.equal(installHint({ brew: "ffmpeg", apt: "ffmpeg" }, "linux"), "sudo apt-get update && sudo apt-get install -y ffmpeg");
+  assert.equal(installHint({ brew: "webp", apt: "webp" }, "linux"), "sudo apt-get update && sudo apt-get install -y webp");
+  if (process.platform === "linux") {
+    const dir = tempDir();
+    const findings = await doctor(dir);
+    for (const what of ["ffmpeg", "ffprobe", "cwebp"]) {
+      const f = findings.find((x) => x.what === what)!;
+      assert.match(f.fix ?? "", /^sudo apt-get update && sudo apt-get install -y /);
+    }
   }
 });

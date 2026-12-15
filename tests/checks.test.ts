@@ -1,6 +1,6 @@
 /** The redaction gate and the release rules. */
 import assert from "node:assert/strict";
-import { cpSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "vitest";
 import { check, checkRelease, Report, scanText } from "../src/checks/checks.ts";
@@ -81,4 +81,63 @@ test("scanFiles fails on binary Git LFS pointers", () => {
   const p = ws.projects().find((x) => x.name === "hello")!;
   const r = check(ws, [p]);
   assert.ok(r.errors.some((e) => e.includes("projects/hello/capture/screen.png") && /git lfs pull/.test(e)));
+});
+
+test("check fails on untouched scaffold placeholders from the workspace video template", () => {
+  const root = join(tempDir(), "repo");
+  cpSync(exampleRoot, root, { recursive: true, filter: (s) => !/[\\/](node_modules|renders|dist)([\\/]|$)/.test(s) });
+
+  // Custom repo template (like glean-developer-videos) overrides placeholder strings.
+  const tplDir = join(root, "templates/video");
+  writeFile(
+    join(tplDir, "video.json"),
+    JSON.stringify({
+      summary: "Custom template summary placeholder.",
+      related: { doc: "/custom/placeholder/doc", docLabel: "Custom Doc Label" },
+    }),
+  );
+  writeFile(
+    join(tplDir, "STORYBOARD.md"),
+    [
+      "# Title",
+      "",
+      "**Build:** `npx oncue render <folder>`",
+      "**Attaches to:** the custom site page in video.json `related.doc`",
+      "",
+      "| Scene | Visual | Real or illustrative |",
+      "|---|---|---|",
+      "| s1 | Title card | Stylized |",
+      "| s2 | ... | **Real** (`capture/...`, captured YYYY-MM-DD from ...) |",
+      "",
+      "## Claims",
+      "",
+      "- ...",
+      "",
+    ].join("\n"),
+  );
+
+  const ws = new Workspace(root, { ...exampleConfig, paths: { ...exampleConfig.paths, videoTemplate: "templates/video" } });
+  const hello = () => ws.projects().find((x) => x.name === "hello")!;
+  // Existing non-placeholder project still passes, even with standard table rows and ## Claims heading.
+  assert.deepEqual(check(ws, [hello()]).errors, []);
+
+  // Each video.json placeholder trips check individually.
+  const metaPath = join(root, "projects/hello/video.json");
+  const origMeta = readFileSync(metaPath, "utf8");
+  for (const [patch, pat] of [
+    [{ summary: "Custom template summary placeholder." }, /summary still has the template placeholder/],
+    [{ related: { doc: "/custom/placeholder/doc", docLabel: "Real label" } }, /related\.doc still has the template placeholder/],
+    [{ related: { doc: "/real/doc", docLabel: "Custom Doc Label" } }, /related\.docLabel still has the template placeholder/],
+  ] as const) {
+    const m = { ...JSON.parse(origMeta), ...patch };
+    writeFileSync(metaPath, JSON.stringify(m, null, 2) + "\n");
+    const r = check(ws, [hello()]);
+    assert.ok(r.errors.some((e) => pat.test(e)), `expected ${pat} in ${JSON.stringify(r.errors)}`);
+  }
+  writeFileSync(metaPath, origMeta);
+
+  // Partial STORYBOARD.md placeholder (only `- ...` left behind) still trips check.
+  const sbPath = join(root, "projects/hello/STORYBOARD.md");
+  writeFileSync(sbPath, "# Real Title\n\n## Claims\n\n- ...\n");
+  assert.ok(check(ws, [hello()]).errors.some((e) => /STORYBOARD\.md still has untouched template placeholder/.test(e)));
 });

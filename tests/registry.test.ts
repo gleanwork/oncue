@@ -1,12 +1,13 @@
 /** The registry gate: an approved render is never replaced without --accept. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "vitest";
 import { OncueError } from "../src/core/errors.ts";
 import { sha256File } from "../src/core/files.ts";
-import { hashedName, heldBy, type Registry, type RegistryVideo, update, type UpdateOptions } from "../src/release/registry.ts";
-import { exampleConfig, repo, sandbox, writeFile } from "./helpers.ts";
+import { hashedName, heldBy, missingMediaNote, type Registry, type RegistryVideo, update, type UpdateOptions } from "../src/release/registry.ts";
+import { Workspace } from "../src/workspace/workspace.ts";
+import { exampleConfig, exampleRoot, repo, sandbox, tempDir, writeFile } from "./helpers.ts";
 
 const order = repo.catalog().order;
 const kinds = exampleConfig.metadata.approvals;
@@ -120,4 +121,50 @@ test("hosted follows the sign-offs", () => {
   for (const p of repo.projects()) assert.equal(videos.get(p.id)!.hosted, heldBy(p.meta, kinds).length === 0, p.id);
   assert.equal(videos.get("hello")!.hosted, true);
   assert.equal(videos.get("search-api")!.hosted, false);
+});
+
+test("accept resolves either the project folder name or the video.json id", () => {
+  const root = join(tempDir(), "repo");
+  cpSync(exampleRoot, root, { recursive: true, filter: (s) => !/[\\/](node_modules|renders|dist)([\\/]|$)/.test(s) });
+  // Give folder `hello` a distinct video.json id (`hello-video`), like numbered project folders.
+  const metaPath = join(root, "projects/hello/video.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+  meta.id = "hello-video";
+  writeFileSync(metaPath, JSON.stringify(meta, null, 2) + "\n");
+  const catPath = join(root, "catalog/catalog.json");
+  const cat = JSON.parse(readFileSync(catPath, "utf8")) as { order: string[] };
+  cat.order = cat.order.map((id) => (id === "hello" ? "hello-video" : id));
+  writeFileSync(catPath, JSON.stringify(cat, null, 2) + "\n");
+
+  const ws = new Workspace(root, exampleConfig);
+  const p = ws.resolve(["hello"])[0]!;
+  assert.equal(p.name, "hello");
+  assert.equal(p.id, "hello-video");
+  writeFile(p.output, "mp4-v1");
+  writeFile(p.poster, "webp-v1");
+
+  const byFolder = update(ws, { accept: new Set(["hello"]), prior: empty, duration: () => 45, transcript: () => ["Line."] });
+  assert.deepEqual(byFolder.accepted, ["hello-video"]);
+  assert.ok(byId(byFolder.data).has("hello-video"));
+
+  writeFile(p.output, "mp4-v2");
+  const byVideoId = update(ws, { accept: new Set(["hello-video"]), prior: byFolder.data, duration: () => 45, transcript: () => ["Line."] });
+  assert.deepEqual(byVideoId.accepted, ["hello-video"]);
+});
+
+test("missingMediaNote scopes the message to local site previews when mediaBaseUrl is set", () => {
+  const { ws, dir, run } = setup();
+  const data = run({ mediaFrom: renders(dir, "v1"), acceptAll: true, writeMedia: false, prior: empty }).data;
+
+  const withoutBase = missingMediaNote(ws, { ...data, mediaBaseUrl: null }, "dist/media");
+  assert.match(withoutBase ?? "", /so a local site sync will fail/);
+
+  const withBase = missingMediaNote(ws, { ...data, mediaBaseUrl: "https://media.example.com" }, "dist/media");
+  assert.match(withBase ?? "", /expected on a clean checkout/);
+  assert.match(withBase ?? "", /local site previews, not .*deploy/);
+  assert.doesNotMatch(withBase ?? "", /will fail/);
+
+  // Returns null once the approved files are present locally.
+  const staged = run({ mediaFrom: renders(dir, "v1"), acceptAll: true, writeMedia: true, prior: empty }).data;
+  assert.equal(missingMediaNote(ws, { ...staged, mediaBaseUrl: "https://media.example.com" }, "dist/media"), null);
 });
