@@ -54,5 +54,13 @@ jobs:
           npx oncue doctor
           npx oncue narrate hello
           npx oncue render hello
+          node -e '
+            const fs = require("node:fs");
+            const meta = JSON.parse(fs.readFileSync("projects/hello/video.json", "utf8"));
+            meta.summary = "Starter video for fresh-install CI.";
+            meta.related = { doc: "/getting-started", docLabel: "Getting started" };
+            fs.writeFileSync("projects/hello/video.json", JSON.stringify(meta, null, 2) + "\n");
+            fs.writeFileSync("projects/hello/STORYBOARD.md", "# Hello\n\nStarter storyboard for CI.\n");
+          '
           npx oncue check --media
           test -s projects/hello/renders/hello-final.mp4

@@ -86,6 +86,52 @@ function scanFiles(ws: Workspace, dir: string, r: Report): void {
   }
 }
 
+/** Lines in the raw template STORYBOARD.md that contain explicit placeholder markers. */
+function storyboardPlaceholderLines(rawTemplate: string): string[] {
+  return rawTemplate
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(
+      (l) =>
+        l.length > 0 &&
+        !l.includes("__FOLDER__") &&
+        !l.includes("__TITLE__") &&
+        (l === "# Title" || l.includes("<folder>") || l.includes("...") || l.includes("YYYY-MM-DD") || l.includes("video.json `related.doc`")),
+    );
+}
+
+/** Fail if untouched placeholder text from `ws.paths.videoTemplate` remains in video.json or STORYBOARD.md. */
+function checkPlaceholders(ws: Workspace, p: Project, r: Report): void {
+  const m = p.meta as unknown as Record<string, unknown>;
+  const w = p.name;
+  const tplMetaPath = join(ws.paths.videoTemplate, "video.json");
+  if (existsSync(tplMetaPath)) {
+    const tplMeta = readJson<Record<string, unknown>>(tplMetaPath);
+    if (typeof tplMeta.summary === "string" && tplMeta.summary && m.summary === tplMeta.summary) {
+      r.err(w, "video.json summary still has the template placeholder");
+    }
+    const tplRelated = tplMeta.related as { doc?: unknown; docLabel?: unknown } | undefined;
+    const related = m.related as { doc?: unknown; docLabel?: unknown } | undefined;
+    if (typeof tplRelated?.doc === "string" && tplRelated.doc && related?.doc === tplRelated.doc) {
+      r.err(w, "video.json related.doc still has the template placeholder");
+    }
+    if (typeof tplRelated?.docLabel === "string" && tplRelated.docLabel && related?.docLabel === tplRelated.docLabel) {
+      r.err(w, "video.json related.docLabel still has the template placeholder");
+    }
+  }
+  const sbPath = join(p.dir, "STORYBOARD.md");
+  const tplSbPath = join(ws.paths.videoTemplate, "STORYBOARD.md");
+  if (existsSync(sbPath) && existsSync(tplSbPath)) {
+    const sb = readFileSync(sbPath, "utf8");
+    const rawTplSb = readFileSync(tplSbPath, "utf8");
+    const renderedTplSb = rawTplSb.replaceAll("__FOLDER__", p.name).replaceAll("__TITLE__", String(m.title ?? ""));
+    const sbLines = new Set(sb.split(/\r?\n/).map((l) => l.trim()));
+    if (sb.trim() === renderedTplSb.trim() || storyboardPlaceholderLines(rawTplSb).some((l) => sbLines.has(l))) {
+      r.err(w, "STORYBOARD.md still has untouched template placeholder text");
+    }
+  }
+}
+
 function checkMeta(p: Project, cat: Catalog, c: ResolvedConfig, r: Report): void {
   const m = p.meta as unknown as Record<string, unknown>;
   const w = p.name;
@@ -235,6 +281,7 @@ export function check(ws: Workspace, projects: Project[], { media = false, relea
   for (const vid of cat.order) if (!ids.has(vid)) r.err("catalog/catalog.json", `order lists ${pyRepr(vid)}, which has no project`);
   for (const p of projects) {
     checkMeta(p, cat, ws.config, r);
+    checkPlaceholders(ws, p, r);
     checkNarration(ws, p, r);
     scanFiles(ws, p.dir, r);
     if (media) checkRender(p, r);

@@ -36,10 +36,10 @@ const has = (cmd: string, args = ["-version"]) => {
 };
 
 /** The install command for a system package on this OS. */
-function install(pkg: { brew: string; apt: string; winget?: string }): string {
-  if (process.platform === "darwin") return has("brew", ["--version"]) ? `brew install ${pkg.brew}` : `install Homebrew (https://brew.sh), then: brew install ${pkg.brew}`;
-  if (process.platform === "win32") return pkg.winget ? `winget install ${pkg.winget}` : `install ${pkg.brew}`;
-  return `sudo apt-get install -y ${pkg.apt}`;
+export function installHint(pkg: { brew: string; apt: string; winget?: string }, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "darwin") return has("brew", ["--version"]) ? `brew install ${pkg.brew}` : `install Homebrew (https://brew.sh), then: brew install ${pkg.brew}`;
+  if (platform === "win32") return pkg.winget ? `winget install ${pkg.winget}` : `install ${pkg.brew}`;
+  return `sudo apt-get update && sudo apt-get install -y ${pkg.apt}`;
 }
 
 export async function doctor(from: string = process.cwd()): Promise<Finding[]> {
@@ -49,11 +49,11 @@ export async function doctor(from: string = process.cwd()): Promise<Finding[]> {
     ok: major > 22 || (major === 22 && minor >= 18),
     what: "Node.js >= 22.18",
     detail: `found ${process.versions.node}; oncue runs TypeScript configs and build scripts with Node's type stripping`,
-    fix: install({ brew: "node@22", apt: "nodejs (22.18 or later, from https://nodejs.org)", winget: "OpenJS.NodeJS.LTS" }),
+    fix: installHint({ brew: "node@22", apt: "nodejs (22.18 or later, from https://nodejs.org)", winget: "OpenJS.NodeJS.LTS" }),
   });
-  out.push({ ok: has("ffmpeg"), what: "ffmpeg", detail: "encodes renders and measures audio", fix: install({ brew: "ffmpeg", apt: "ffmpeg", winget: "Gyan.FFmpeg" }) });
-  out.push({ ok: has("ffprobe"), what: "ffprobe", detail: "reads durations and streams (comes with ffmpeg)", fix: install({ brew: "ffmpeg", apt: "ffmpeg", winget: "Gyan.FFmpeg" }) });
-  out.push({ ok: has("cwebp", ["-version"]), what: "cwebp", detail: "writes posters", fix: install({ brew: "webp", apt: "webp" }) });
+  out.push({ ok: has("ffmpeg"), what: "ffmpeg", detail: "encodes renders and measures audio", fix: installHint({ brew: "ffmpeg", apt: "ffmpeg", winget: "Gyan.FFmpeg" }) });
+  out.push({ ok: has("ffprobe"), what: "ffprobe", detail: "reads durations and streams (comes with ffmpeg)", fix: installHint({ brew: "ffmpeg", apt: "ffmpeg", winget: "Gyan.FFmpeg" }) });
+  out.push({ ok: has("cwebp", ["-version"]), what: "cwebp", detail: "writes posters", fix: installHint({ brew: "webp", apt: "webp" }) });
 
   let chromium = false;
   try {

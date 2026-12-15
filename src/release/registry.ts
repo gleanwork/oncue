@@ -27,6 +27,7 @@ import { sha256File } from "../core/files.ts";
 import { dumps as jsonDumps, jsonEqual, readJson } from "../core/json.ts";
 import { round } from "../core/numbers.ts";
 import { cmd } from "../core/program.ts";
+import { pyRepr } from "../core/text.ts";
 import type { ApprovalKind } from "../config/config.ts";
 import { duration as probeDuration } from "../media/ffmpeg.ts";
 import type { Project } from "../workspace/project.ts";
@@ -147,7 +148,6 @@ export interface Update {
 }
 
 export function update(ws: Workspace, o: UpdateOptions = {}): Update {
-  const accept = o.accept ?? new Set<string>();
   const writeMedia = o.writeMedia ?? true;
   const dur = o.duration ?? duration;
   const transcriptOf = o.transcript ?? ((p: Project) => transcript(ws, p));
@@ -157,7 +157,20 @@ export function update(ws: Workspace, o: UpdateOptions = {}): Update {
   const prior = o.prior !== undefined && o.prior !== null ? o.prior : (loadRegistry(ws.paths.registry) ?? { videos: [] as RegistryVideo[] });
   const oldById = new Map((prior.videos ?? []).map((v) => [v.id, v]));
   const ps = ws.projects().filter((p) => cat.order.includes(p.id));
-  const unknown = [...accept].filter((id) => !ps.some((p) => p.id === id)).sort();
+  const accept = new Set<string>();
+  const unknown: string[] = [];
+  for (const name of o.accept ?? []) {
+    const matches = ps.filter((p) => p.id === name || p.name === name);
+    if (matches.length === 0) {
+      unknown.push(name);
+    } else if (matches.length > 1) {
+      const desc = matches.map((p) => `${p.name} (id: ${p.id})`).join(", ");
+      fail(`--accept: '${name}' matches multiple videos: ${desc}`);
+    } else {
+      accept.add(matches[0]!.id);
+    }
+  }
+  unknown.sort();
   if (unknown.length) fail(`--accept: no such video in the catalog: ${JSON.stringify(unknown)}`);
 
   const u: Update = { data: {} as Registry, ledger, accepted: [], pending: [], unlisted: [], removed: [] };
@@ -225,6 +238,17 @@ export function update(ws: Workspace, o: UpdateOptions = {}): Update {
 /** Approved files that aren't in this checkout's dist/media (needed to sync the site locally). */
 export function missingMedia(ws: Workspace, data: Registry): string[] {
   return data.videos.flatMap((v) => [v.media.file, v.media.poster]).filter((name) => !existsSync(join(ws.paths.media, name)));
+}
+
+/** Note printed after `registry` when approved files aren't in local `dist/media/`. */
+export function missingMediaNote(ws: Workspace, data: Registry, mediaRel: string): string | null {
+  const missing = missingMedia(ws, data);
+  if (!missing.length) return null;
+  const sample = pyRepr(missing.slice(0, 3));
+  if (data.mediaBaseUrl) {
+    return `note: ${missing.length} approved file(s) aren't in ${mediaRel} on this machine (expected on a clean checkout; only needed for local site previews, not ${cmd("deploy")}): ${sample}`;
+  }
+  return `note: ${missing.length} approved file(s) aren't in ${mediaRel} here, so a local site sync will fail: ${sample}`;
 }
 
 export function dumps(data: Registry): string {

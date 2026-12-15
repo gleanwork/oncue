@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "vitest";
+import { check } from "../src/checks/checks.ts";
 import { dumps, update } from "../src/release/registry.ts";
 import { assess } from "../src/release/status.ts";
 import { saveLedger, writeSidecar } from "../src/release/versions.ts";
@@ -32,6 +33,13 @@ test("a new video starts with the person describing it and approving a script", 
   const r = await stageOf(ws, "intro");
   assert.equal(r.stage, "script");
   assert.deepEqual(r.steps.map((s) => s.who), ["person", "agent", "person"]);
+
+  // Once narration.tsv is drafted, next advances to narrate without blocking on STORYBOARD.md or card placeholders,
+  // while `check` still rejects those untouched placeholders before review/CI.
+  const intro = ws.projects().find((p) => p.name === "intro")!;
+  writeFileSync(intro.tsv, "s1\tIntro line.\ns2\tCore idea.\ns3\tDocs link.\n");
+  assert.equal((await stageOf(ws, "intro")).stage, "narrate");
+  assert.ok(check(ws, [intro]).errors.some((e) => /STORYBOARD\.md still has untouched template placeholder/.test(e)));
 });
 
 test("a changed script needs a new take; the placeholder voice needs no OK or key", async () => {
